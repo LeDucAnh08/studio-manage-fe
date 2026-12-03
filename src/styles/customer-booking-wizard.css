@@ -482,6 +482,13 @@
   border-radius: var(--customer-radius-control);
 }
 
+.customer-ui .customer-wizard__excel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--customer-space-12);
+}
+
 .customer-ui .customer-wizard__student-hint {
   display: none;
 }

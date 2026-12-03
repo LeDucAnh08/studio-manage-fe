@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { User } from '../types';
+import { clearSalePreparationSession } from '../services/saleProposalService';
 import { authService } from '../services/authService';
 import { clearBookingDraft, reconcileBookingDraftAccount } from '../services/bookingDraft';
 import { clearRentalDraft, reconcileRentalDraft } from '../services/rentalDraft';
@@ -126,6 +127,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   );
 
   const logout = useCallback(() => {
+    clearSalePreparationSession();
     sessionStorage.removeItem('yume-concept-draft-v1');
     clearBookingDraft();
     clearRentalDraft();

@@ -255,7 +255,6 @@ describe('Drive album UI', () => {
 
     const edited = await screen.findByRole('img', { name: 'edited.jpg' });
     expect(mocks.image.mock.calls.map(([id]) => id)).toEqual(['edited-1']);
-    fireEvent.click(screen.getByRole('button', { name: 'Có góp ý (1)' }));
     fireEvent.click(screen.getByRole('button', { name: 'Ảnh gốc' }));
     fireEvent.change(screen.getByRole('combobox', { name: 'Thư mục' }), {
       target: { value: 'classroom' },
@@ -266,10 +265,7 @@ describe('Drive album UI', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Ảnh đã chỉnh' }));
     expect(screen.getByRole('img', { name: 'edited.jpg' })).toBe(edited);
-    expect(screen.getByRole('button', { name: 'Có góp ý (1)' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    expect(screen.queryByRole('button', { name: /Có góp ý/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Ảnh gốc' }));
     expect(screen.getByRole('img', { name: 'IMG_002.jpg' })).toBe(original);
     expect(screen.getByRole('combobox', { name: 'Thư mục' })).toHaveValue('classroom');
@@ -279,42 +275,52 @@ describe('Drive album UI', () => {
     unmount();
     expect(URL.revokeObjectURL).toHaveBeenCalledTimes(releases + 2);
   });
-  it('only saves edited-photo feedback on the latest version', async () => {
+  it('shows old and latest delivery photos without individual feedback even for an old API capability', async () => {
     const value = fixture();
     value.deliveryVersions = [1, 2];
     value.latestDeliveryVersion = 2;
     value.canCommentDelivery = true;
     value.photos.push(
       { ...value.photos[0], id: 'edit1', name: 'old.jpg', deliveryVersion: 1 },
-      { ...value.photos[0], id: 'edit2', name: 'new.jpg', deliveryVersion: 2 },
+      { ...value.photos[0], id: 'edit2', name: 'new.jpg', deliveryVersion: 2, note: 'Góp ý cũ' },
     );
     mocks.get.mockResolvedValue(value);
     open();
-    fireEvent.change(await screen.findByLabelText('Phiên bản ảnh đã chỉnh'), {
-      target: { value: '1' },
+    for (const [version, name] of [
+      [1, 'old.jpg'],
+      [2, 'new.jpg'],
+    ] as const) {
+      fireEvent.change(await screen.findByLabelText('Phiên bản ảnh đã chỉnh'), {
+        target: { value: String(version) },
+      });
+      fireEvent.click(screen.getByRole('button', { name: `Xem ${name}` }));
+      expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Lưu góp ý' })).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Phản hồi chung cho toàn album' })).toBeVisible();
+      expect(screen.queryByText('Góp ý cũ')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Quay lại album' }));
+    }
+    expect(mocks.command).not.toHaveBeenCalled();
+  });
+  it('keeps staff delivery photos read only and links to album feedback', async () => {
+    const value = fixture();
+    value.deliveryVersions = [1];
+    value.latestDeliveryVersion = 1;
+    value.photos.push({
+      ...value.photos[0],
+      id: 'edit',
+      name: 'edited.jpg',
+      deliveryVersion: 1,
+      note: 'Góp ý cũ',
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Xem old.jpg' }));
-    expect(screen.getByLabelText('Bạn muốn studio chỉnh gì?')).toHaveAttribute('readonly');
-    expect(screen.queryByRole('button', { name: 'Lưu góp ý' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Quay lại album' }));
-    fireEvent.change(screen.getByLabelText('Phiên bản ảnh đã chỉnh'), { target: { value: '2' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Xem new.jpg' }));
-    fireEvent.change(screen.getByLabelText('Bạn muốn studio chỉnh gì?'), {
-      target: { value: 'Giữ tông da tự nhiên' },
-    });
-    mocks.command.mockResolvedValue({
-      ...value,
-      version: 4,
-      photos: value.photos.map((photo) =>
-        photo.id === 'edit2' ? { ...photo, note: 'Giữ tông da tự nhiên' } : photo,
-      ),
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu góp ý' }));
-    await screen.findByText('Đã lưu', { exact: true });
-    expect(mocks.command).toHaveBeenCalledWith(
-      'photo',
-      { photoId: 'edit2', note: 'Giữ tông da tự nhiên', expectedVersion: 3 },
-      'album-test-request-key',
+    mocks.get.mockResolvedValue(value);
+    open(true);
+    fireEvent.click(await screen.findByRole('button', { name: 'Xem edited.jpg' }));
+    expect(screen.queryByLabelText('Ghi chú cho studio')).not.toBeInTheDocument();
+    expect(screen.queryByText('Góp ý cũ')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Xem phản hồi album' })).toHaveAttribute(
+      'href',
+      '/workflow-bookings/booking/delivery',
     );
   });
   it('staff configures folders and publishes delivery through the workflow action', async () => {

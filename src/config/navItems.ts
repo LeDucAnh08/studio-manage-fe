@@ -18,6 +18,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import type { UserRole } from '../types';
+import SaleProposalsPage from '../pages/SaleProposalsPage';
 import DashboardPage from '../pages/DashboardPage';
 import PhotographerPortfolioPage from '../pages/PhotographerPortfolioPage';
 import CustomersPage from '../pages/CustomersPage';
@@ -56,11 +57,18 @@ export interface NavItem {
 
 export const navItems: NavItem[] = [
   {
+    to: '/sales/order-proposals',
+    label: 'Yêu cầu đặt hộ',
+    icon: ClipboardList,
+    allowedRoles: [0, 1, 7],
+    component: SaleProposalsPage,
+  },
+  {
     to: '/concept-orders',
     hidden: true,
     label: 'Chụp concept',
     icon: ClipboardList,
-    allowedRoles: [0, 1, 3] as UserRole[],
+    allowedRoles: [0, 1, 3, 7] as UserRole[],
     component: ConceptOrdersPage,
   },
   {
@@ -76,7 +84,7 @@ export const navItems: NavItem[] = [
           to: '/rental-orders',
           label: 'Đơn thuê',
           icon: Shirt,
-          allowedRoles: [0, 1] as UserRole[],
+          allowedRoles: [0, 1, 7] as UserRole[],
           component: RentalListPage,
         },
       ]
@@ -87,7 +95,7 @@ export const navItems: NavItem[] = [
           to: '/workflow-bookings',
           label: 'Đơn chụp ảnh',
           icon: ClipboardList,
-          allowedRoles: [0, 1, 3] as UserRole[],
+          allowedRoles: [0, 1, 3, 7] as UserRole[],
           component: BookingWorkflowListPage,
         },
       ]
@@ -97,7 +105,7 @@ export const navItems: NavItem[] = [
     label: 'Dashboard',
     icon: LayoutDashboard,
     iconClassName: 'text-blue-400',
-    allowedRoles: [0, 1, 3],
+    allowedRoles: [0, 1, 3, 7],
     component: DashboardPage,
     index: true,
   },
@@ -106,14 +114,14 @@ export const navItems: NavItem[] = [
     label: 'Khách hàng',
     icon: School,
     iconClassName: 'text-cyan-300',
-    allowedRoles: [0, 1],
+    allowedRoles: [0, 1, 7],
     children: [
       {
         to: '',
         label: 'Danh sách lớp học',
         icon: ClipboardList,
         iconClassName: 'text-slate-300',
-        allowedRoles: [0, 1],
+        allowedRoles: [0, 1, 7],
         component: CustomersPage,
       },
       {
@@ -134,7 +142,7 @@ export const navItems: NavItem[] = [
       {
         to: '/:id',
         label: 'Chi tiết lớp học',
-        allowedRoles: [0, 1],
+        allowedRoles: [0, 1, 7],
         component: CustomerDetailPage,
         hidden: true,
       },

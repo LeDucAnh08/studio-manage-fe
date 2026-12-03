@@ -87,9 +87,9 @@ export default function RentalDetailPage() {
       : '/account/orders?tab=rentals';
   const { user } = useAuth();
   const roles = user?.roles ?? [];
-  const admin = roles.includes(0) || roles.includes(1),
+  const admin = roles.includes(0) || roles.includes(1) || roles.includes(7),
     canManageQuotes = admin,
-    finance = admin,
+    finance = roles.includes(0) || roles.includes(1),
     client = roles.includes(6);
   const [adminTab, setAdminTab] = useState({ orderId: '', value: 'overview' });
   const [order, setOrder] = useState<RentalOrder | null>(null);
@@ -514,7 +514,7 @@ export default function RentalDetailPage() {
 
   const deliveryException = (
     <>
-      {admin &&
+      {finance &&
         order.autoCheckout &&
         !order.checkedOutAt &&
         ['confirmed', 'payment_review', 'expired', 'awaiting_deposit'].includes(order.status) && (
@@ -1154,7 +1154,7 @@ export default function RentalDetailPage() {
           )}
         </section>
       )}
-      {admin && order.status === 'returned' && !order.settlement?.acceptedAt && (
+      {finance && order.status === 'returned' && !order.settlement?.acceptedAt && (
         <form
           className={customer ? 'customer-order-surface' : sectionClass}
           onSubmit={(event) => {

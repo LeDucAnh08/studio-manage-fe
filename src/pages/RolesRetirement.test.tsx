@@ -44,7 +44,7 @@ describe('Retired staff roles', () => {
     expect(screen.queryByText('Yêu cầu cấp tài khoản')).not.toBeInTheDocument();
   });
 
-  it('requires explicit role selection and removes sales and accountant roles from account management', async () => {
+  it('requires explicit role selection, offers the new Sale and excludes retired accountant/CTV roles', async () => {
     const store = configureStore({ reducer: { users: usersReducer } });
     render(
       <Provider store={store}>
@@ -55,11 +55,11 @@ describe('Retired staff roles', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Thêm người dùng' }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).queryByText(/^Sale$/)).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('radio', { name: /^Sale$/ })).toBeInTheDocument();
     expect(within(dialog).queryByText('Kế toán')).not.toBeInTheDocument();
     expect(within(dialog).queryByText(/Cộng tác viên/)).not.toBeInTheDocument();
     const choices = within(dialog).getAllByRole('radio');
-    expect(choices).toHaveLength(4);
+    expect(choices).toHaveLength(5);
     choices.forEach((choice) => expect(choice).not.toBeChecked());
     fireEvent.click(within(dialog).getByRole('radio', { name: 'Thợ chụp ảnh' }));
     fireEvent.click(within(dialog).getByRole('radio', { name: /^Admin$/ }));

@@ -34,7 +34,7 @@ function StaffBookingWorkflowListPage() {
   const requestedService = params.get('service') || '';
   const service =
     requestedService === 'yearbook' || requestedService === 'concept' ? requestedService : '';
-  const canSeeYearbook = !!user?.roles.some((role) => [0, 1, 3].includes(role));
+  const canSeeYearbook = !!user?.roles.some((role) => [0, 1, 3, 7].includes(role));
   const requestedStage = params.get('view') || '';
   const filter: BookingOrderStage | '' = Object.keys(bookingOrderStageLabels).includes(
     requestedStage,
@@ -82,7 +82,7 @@ function StaffBookingWorkflowListPage() {
   }, [page, filter, service, reloadKey, user?._id]);
 
   const isPhotographer = !!user?.roles.includes(3);
-  const isAdmin = !!user?.roles.some((role) => role === 0 || role === 1);
+  const isAdmin = !!user?.roles.some((role) => role === 0 || role === 1 || role === 7);
 
   const recordLink = (item: ShootOrderSummary) => (
     <Link

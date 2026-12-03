@@ -879,7 +879,7 @@ export default function ConceptOrderPage() {
           </Button>
         </details>
       )}
-      {order.canManage && !['cancelled', 'expired'].includes(order.status) && (
+      {order.canAccount && !['cancelled', 'expired'].includes(order.status) && (
         <details className={customer ? 'customer-order-surface' : 'concept-card'}>
           <summary>Hủy ngoại lệ do Studio</summary>
           <label>

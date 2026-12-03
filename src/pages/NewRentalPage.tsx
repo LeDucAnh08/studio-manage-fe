@@ -1,3 +1,8 @@
+import {
+  getSalePreparation,
+  savePreparedProposal,
+  stopSalePreparation,
+} from '../services/saleProposalService';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, CalendarDays, CirclePlus, Minus, Plus, Trash2 } from 'lucide-react';
@@ -340,7 +345,7 @@ export default function NewRentalPage() {
       navigate(`/login?returnTo=${encodeURIComponent(`/rental/start?${returnParams}`)}`);
       return;
     }
-    if (!user.roles.includes(6)) {
+    if (!user.roles.includes(6) && !getSalePreparation()) {
       setError('Hãy dùng tài khoản khách hàng để gửi yêu cầu thuê.');
       return;
     }
@@ -353,6 +358,13 @@ export default function NewRentalPage() {
     patch({ signature, requestKey });
     setBusy(true);
     try {
+      if (getSalePreparation()) {
+        const proposal = await savePreparedProposal('rental', data);
+        clearRentalDraft();
+        stopSalePreparation();
+        navigate(`/sales/order-proposals/${proposal._id}`);
+        return;
+      }
       const order = await rentalService.create(data, requestKey);
       clearRentalDraft();
       navigate(`/account/rentals/${order._id}?payment=deposit`);

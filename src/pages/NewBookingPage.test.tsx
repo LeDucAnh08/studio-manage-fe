@@ -10,6 +10,7 @@ import {
   writeBookingDraft,
 } from '../services/bookingDraft';
 import { NewBookingPage } from './BookingsPage';
+import ExcelJS from 'exceljs';
 
 const { auth } = vi.hoisted(() => ({
   auth: {
@@ -118,6 +119,75 @@ async function reviewRequest() {
 }
 
 describe('NewBookingPage', () => {
+  it('imports Excel into empty rows, validates cells, preserves edits on failure and restores the draft', async () => {
+    const draft = {
+      ...createBookingDraft('client-1'),
+      step: 3 as const,
+      members: '3',
+      students: [
+        {
+          name: 'Đã nhập tay',
+          phone: '',
+          height: '',
+          weight: '',
+          pantsSize: '',
+          shirtSize: '',
+          notes: 'Giữ nguyên',
+        },
+      ],
+    };
+    writeBookingDraft(draft);
+    const open = () =>
+      render(
+        <MemoryRouter>
+          <NewBookingPage />
+        </MemoryRouter>,
+      );
+    const page = open();
+    await screen.findByRole('heading', { name: 'Thông tin học sinh' });
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet('Học sinh');
+    sheet.addRow([
+      'Họ tên',
+      'Số điện thoại',
+      'Chiều cao (cm)',
+      'Cân nặng (kg)',
+      'Size quần',
+      'Size áo',
+    ]);
+    sheet.addRow(['Nguyễn An', '0901234567', 165, 50, '28', 'M']);
+    sheet.addRow(['Bình', 'sai', 300, 60, 'M', 'L']);
+    const buffer = await workbook.xlsx.writeBuffer();
+    const file = new File([buffer], 'hoc-sinh.xlsx');
+    Object.defineProperty(file, 'arrayBuffer', { value: async () => buffer });
+    fireEvent.change(screen.getByLabelText('Chọn file Excel học sinh'), {
+      target: { files: [file] },
+    });
+    await screen.findByText(/Đã nhập 2 học sinh/);
+    expect(screen.getByLabelText('Họ tên học sinh 1')).toHaveValue('Đã nhập tay');
+    expect(screen.getByLabelText('Họ tên học sinh 2')).toHaveValue('Nguyễn An');
+    expect(screen.getByLabelText('Số điện thoại học sinh 2')).toHaveValue('0901234567');
+    expect(screen.getByLabelText('Size áo học sinh 2')).toHaveValue('M');
+    expect(screen.getByLabelText('Chiều cao (cm) học sinh 3')).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    expect(screen.getByLabelText('Số điện thoại học sinh 3')).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    const saved = readBookingDraft();
+    fireEvent.change(screen.getByLabelText('Chọn file Excel học sinh'), {
+      target: { files: [file] },
+    });
+    await screen.findByText(/bảng chỉ còn 0 hàng trống/);
+    expect(readBookingDraft()).toEqual(saved);
+    expect(bookingService.create).not.toHaveBeenCalled();
+    page.unmount();
+    open();
+    expect(await screen.findByLabelText('Họ tên học sinh 2')).toHaveValue('Nguyễn An');
+    expect(readBookingDraft()?.students[0].notes).toBe('Giữ nguyên');
+  });
   it('restores a yearbook review and keeps later edits instead of replaying stale history state', async () => {
     const window = futureWindow();
     const bookingDraft = {

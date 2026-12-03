@@ -1,3 +1,4 @@
+import { useAuth } from '../context/AuthContext';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
@@ -25,6 +26,8 @@ const classDescription = (customer: Customer) =>
   [customer.className, customer.school].filter(Boolean).join(', ');
 
 const CustomersPage = () => {
+  const { user } = useAuth();
+  const canManage = !!user?.roles.some((role) => [0, 1].includes(role));
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
   const { list: customers, total, loading, error } = useAppSelector((s) => s.customers);
@@ -153,7 +156,7 @@ const CustomersPage = () => {
         as="h1"
         title="Danh sách lớp học"
         description="Chọn lớp để xem thông tin học sinh đã điền khi đặt dịch vụ kỉ yếu."
-        action={<Button onClick={openCreate}>+ Thêm lớp</Button>}
+        action={canManage ? <Button onClick={openCreate}>+ Thêm lớp</Button> : undefined}
       />
 
       <div className="staff-toolbar mb-4">
@@ -278,6 +281,7 @@ const CustomersPage = () => {
                         size="sm"
                         className="staff-row-action"
                         aria-label={`Sửa lớp ${classDescription(c)}`}
+                        disabled={!canManage}
                         onClick={() => openEdit(c)}
                       >
                         Sửa
@@ -287,6 +291,7 @@ const CustomersPage = () => {
                         size="sm"
                         className="staff-row-action text-destructive"
                         aria-label={`Xoá lớp ${classDescription(c)}`}
+                        disabled={!canManage}
                         onClick={() => setConfirmId(c._id)}
                       >
                         Xoá

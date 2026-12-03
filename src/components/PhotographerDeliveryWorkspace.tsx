@@ -174,7 +174,7 @@ function DrivePreview({
       </div>
       <div className="photographer-delivery__caption">
         <span title={photo.name}>{photo.name}</span>
-        {photo.note && <p>{photo.note}</p>}
+        {photo.deliveryVersion === 0 && photo.note && <p>{photo.note}</p>}
         {details?.(photo)}
         {onCover && photo.available && photo.driveId !== coverId && (
           <Button type="button" size="sm" variant="ghost" onClick={() => onCover(photo)}>
@@ -234,7 +234,7 @@ function DrivePreview({
               Ảnh {index + 1} trên {photos.length}
             </DialogDescription>
             <AlbumImage key={active.id} client={client} photo={active} onUrl={setFullImage} />
-            {active.note && (
+            {active.deliveryVersion === 0 && active.note && (
               <p className="whitespace-pre-wrap break-words text-sm">{active.note}</p>
             )}
             <div className="photographer-delivery__actions">
@@ -1052,17 +1052,20 @@ export function PhotographerDeliveryWorkspace({
           tone={accepted ? 'success' : 'warning'}
         />
         {!!feedback.length && (
-          <ul className="photographer-delivery__feedback">
-            {feedback.map((item) => (
-              <li key={item._id} data-resolved={!!item.resolvedAt}>
-                <p>{item.note}</p>
-                <small>
-                  Bản bàn giao {item.deliveryVersion ?? delivery?.version} · {formatTime(item.at)}
-                  {item.resolvedAt ? ' · Đã xử lý' : ''}
-                </small>
-              </li>
-            ))}
-          </ul>
+          <section aria-label="Phản hồi chung cho toàn album">
+            <h3>Phản hồi chung cho toàn album</h3>
+            <ul className="photographer-delivery__feedback">
+              {feedback.map((item) => (
+                <li key={item._id} data-resolved={!!item.resolvedAt}>
+                  <p className="whitespace-pre-wrap break-words">{item.note}</p>
+                  <small>
+                    Bản bàn giao {item.deliveryVersion ?? delivery?.version} · {formatTime(item.at)}
+                    {item.resolvedAt ? ' · Đã xử lý' : ''}
+                  </small>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
         {needsRevision && currentVersion && (
           <div className="photographer-delivery__actions photographer-delivery__end">

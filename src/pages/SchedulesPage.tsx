@@ -361,6 +361,8 @@ interface ScheduleFormValues {
 }
 
 const StaffSchedulesPage = () => {
+  const { user } = useAuth();
+  const isSale = !!user?.roles.includes(7);
   const navigate = useNavigate();
   const [conceptHolds, setConceptHolds] = useState<CalendarScheduleItem[]>([]);
   useEffect(() => {
@@ -462,6 +464,12 @@ const StaffSchedulesPage = () => {
   };
 
   const openEdit = (s: ScheduleResponse) => {
+    if (isSale) {
+      if (s.workflowBooking) navigate(`/workflow-bookings/${s.workflowBooking}`);
+      else if (s.conceptOrder) navigate(`/concept-orders/${s.conceptOrder}`);
+      else toast.info('Lịch cũ chỉ được xem; liên hệ Admin khi cần chỉnh sửa.');
+      return;
+    }
     if (s.conceptOrder) {
       navigate(`/concept-orders/${s.conceptOrder}`);
       return;
@@ -807,6 +815,7 @@ const StaffSchedulesPage = () => {
             className="staff-icon-action text-destructive"
             aria-label={`Xoá lịch ${scheduleDescription(s)}`}
             title="Xoá lịch"
+            disabled={isSale}
             onClick={(e) => {
               e.stopPropagation();
               handleDelete(s._id);
@@ -835,7 +844,7 @@ const StaffSchedulesPage = () => {
                 { value: 'calendar', label: 'Lịch', icon: <Calendar className="h-3.5 w-3.5" /> },
               ]}
             />
-            <Button onClick={openCreate}>+ Thêm lịch</Button>
+            {!isSale && <Button onClick={openCreate}>+ Thêm lịch</Button>}
           </div>
         }
       />
@@ -922,13 +931,17 @@ const StaffSchedulesPage = () => {
               const s = schedules.find((x) => x._id === id);
               if (s) openEdit(s);
             }}
-            onDelete={(id) => {
-              if (id.startsWith('concept:')) {
-                navigate(`/concept-orders/${id.slice(8)}`);
-                return;
-              }
-              void handleDelete(id);
-            }}
+            onDelete={
+              isSale
+                ? undefined
+                : (id) => {
+                    if (id.startsWith('concept:')) {
+                      navigate(`/concept-orders/${id.slice(8)}`);
+                      return;
+                    }
+                    void handleDelete(id);
+                  }
+            }
           />
         </div>
       ) : (

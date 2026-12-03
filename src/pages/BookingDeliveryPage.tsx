@@ -300,7 +300,6 @@ export default function BookingDeliveryPage() {
                 account={customer}
                 section={photoSection}
                 deliveryVersion={version}
-                canCommentDelivery={current.workflow.lifecycle === 'delivered'}
                 workflowVersion={current.workflow.version}
                 lifecycle={current.workflow.lifecycle}
                 onAlbumChange={albumChanged}
@@ -374,9 +373,7 @@ export default function BookingDeliveryPage() {
                 className="delivery-page__feedback space-y-4"
                 aria-labelledby="delivery-feedback-title"
               >
-                <h2 id="delivery-feedback-title">
-                  {customerDriveAlbum ? 'Phản hồi chung về bộ ảnh' : 'Phản hồi về bộ ảnh'}
-                </h2>
+                <h2 id="delivery-feedback-title">Phản hồi chung cho toàn album</h2>
                 {version !== latest ? (
                   <p className="text-sm">
                     Bạn đang xem bản cũ. Chọn bản mới nhất để gửi phản hồi hoặc xác nhận ảnh đạt yêu
@@ -396,8 +393,8 @@ export default function BookingDeliveryPage() {
                       }}
                     >
                       <p className="text-sm text-muted-foreground">
-                        Chia sẻ cảm nhận và những điều bạn muốn studio điều chỉnh cho bộ ảnh sau hậu
-                        kỳ.
+                        Gửi một phản hồi chung cho toàn bộ album của bản bàn giao này. Studio sẽ dựa
+                        vào nội dung này để chỉnh sửa và gửi lại album.
                       </p>
                       <label htmlFor="delivery-feedback" className="text-sm font-medium">
                         Nội dung phản hồi

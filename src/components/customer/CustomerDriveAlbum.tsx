@@ -22,6 +22,7 @@ import {
   Images,
   MessageSquare,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import Logo from '@/components/atoms/Logo';
 import { AlbumImage } from '@/components/BookingAlbumImage';
 import {
@@ -61,7 +62,7 @@ type Props = {
   embedded: boolean;
   section?: 'selection' | 'delivery';
   deliveryVersion?: number;
-  canCommentDelivery?: boolean;
+  feedbackHref?: string;
   onAlbumChange?: (album: BookingAlbum | null) => void;
 };
 
@@ -95,7 +96,7 @@ export function CustomerDriveAlbum({
   embedded,
   section,
   deliveryVersion,
-  canCommentDelivery,
+  feedbackHref = '/account/orders',
   onAlbumChange,
 }: Props) {
   const session = useBookingAlbum(client, undefined, { onChange: onAlbumChange });
@@ -221,7 +222,7 @@ export function CustomerDriveAlbum({
                   version={panel.version}
                   versions={versions}
                   onVersionChange={setRequestedVersion}
-                  canCommentDelivery={canCommentDelivery}
+                  feedbackHref={feedbackHref}
                   navigation={navigation}
                   drafts={drafts}
                   setDrafts={setDrafts}
@@ -243,7 +244,7 @@ function CustomerDriveAlbumPanel({
   version,
   versions,
   onVersionChange,
-  canCommentDelivery,
+  feedbackHref,
   navigation,
   drafts,
   setDrafts,
@@ -257,7 +258,7 @@ function CustomerDriveAlbumPanel({
   version: number | undefined;
   versions: number[];
   onVersionChange: (version: number) => void;
-  canCommentDelivery?: boolean;
+  feedbackHref: string;
   navigation: ReactNode;
   drafts: Record<string, string>;
   setDrafts: Dispatch<SetStateAction<Record<string, string>>>;
@@ -294,10 +295,7 @@ function CustomerDriveAlbumPanel({
     });
   }, [album.photos, album.replacements, version, original]);
   const canRequest = original && album.canSelect;
-  const canReview =
-    album.canCommentDelivery && canCommentDelivery !== false && !original && version === latest;
-  const annotated = (photo: AlbumPhoto) =>
-    original ? photo.available && photo.selected : !!photo.note;
+  const annotated = (photo: AlbumPhoto) => original && photo.available && photo.selected;
   const matchingCount = photos.filter(annotated).length;
   const filtered = photos.filter(
     (photo) =>
@@ -306,7 +304,7 @@ function CustomerDriveAlbumPanel({
   );
   const active = photos.find((photo) => photo.id === activeId);
   const viewing = !!active;
-  const canWrite = !!active?.available && (canRequest || canReview);
+  const canWrite = !!active?.available && canRequest;
   const note = active ? (drafts[active.id] ?? active.note ?? '') : '';
   const dirty = !!active && note !== (active.note ?? '');
   const missingDraft =
@@ -436,13 +434,7 @@ function CustomerDriveAlbumPanel({
     : sent
       ? 'Đã gửi yêu cầu'
       : 'Đã đóng nhận yêu cầu';
-  const editedStatus = !photos.length
-    ? ''
-    : version !== latest
-      ? 'Bản trước'
-      : canReview
-        ? 'Chờ nghiệm thu'
-        : 'Đã bàn giao';
+  const editedStatus = !photos.length ? '' : version !== latest ? 'Bản trước' : 'Bản mới nhất';
   const instruction = original
     ? 'Bạn nhận toàn bộ ảnh gốc qua Google Drive. ' +
       (canRequest
@@ -452,11 +444,7 @@ function CustomerDriveAlbumPanel({
           : sent
             ? 'Đã gửi yêu cầu chỉnh sửa.'
             : '')
-    : canReview
-      ? 'Mở từng ảnh để xem lớn và góp ý.'
-      : version && version !== latest
-        ? 'Bạn đang xem lại bản bàn giao trước.'
-        : '';
+    : 'Mở ảnh để xem lớn. Phản hồi được gửi chung cho toàn album tại trang bàn giao ảnh.';
   const Heading = embedded ? 'h2' : 'h1';
   const messages = <AlbumMessages session={session} viewing={viewing} />;
   return (
@@ -494,9 +482,11 @@ function CustomerDriveAlbumPanel({
             <button type="button" aria-pressed={!annotatedOnly} onClick={() => filterPhotos(false)}>
               Tất cả ({photos.length})
             </button>
-            <button type="button" aria-pressed={annotatedOnly} onClick={() => filterPhotos(true)}>
-              {original ? 'Có yêu cầu' : 'Có góp ý'} ({matchingCount})
-            </button>
+            {original && (
+              <button type="button" aria-pressed={annotatedOnly} onClick={() => filterPhotos(true)}>
+                Có yêu cầu ({matchingCount})
+              </button>
+            )}
           </div>
           <div className="customer-drive-album__tools">
             {original && !!album.folders.length && (
@@ -603,12 +593,6 @@ function CustomerDriveAlbumPanel({
                                 )}
                               </button>
                             )}
-                          {!original && hasNote && (
-                            <span className="customer-drive-album__noted" title="Có góp ý">
-                              <MessageSquare size={15} aria-hidden="true" />
-                              <span className="sr-only">Có góp ý</span>
-                            </span>
-                          )}
                         </div>
                       </li>
                     );
@@ -812,122 +796,123 @@ function CustomerDriveAlbumPanel({
                 </nav>
               )}
             </div>
-            <aside className="customer-drive-album__feedback">
-              <h2>{original ? 'Yêu cầu chỉnh sửa' : 'Góp ý ảnh này'}</h2>
-              <p className="customer-drive-album__meta">
-                {active.name}
-                {!original && ' · Bản ' + version}
-              </p>
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void savePhoto(active, note, original && !active.selected ? true : undefined);
-                }}
-              >
-                <label htmlFor={noteId}>
-                  {original ? 'Ghi chú cho studio' : 'Bạn muốn studio chỉnh gì?'}
-                </label>
-                {original && canWrite && (
-                  <span className="customer-drive-album__optional">Tùy chọn</span>
-                )}
-                <CustomerTextarea
-                  id={noteId}
-                  aria-describedby={noteId + '-hint'}
-                  readOnly={!canWrite}
-                  value={note}
-                  rows={5}
-                  maxLength={noteLimit}
-                  placeholder={
-                    canWrite ? 'Ví dụ: Nhờ studio tăng sáng nhẹ phần mặt.' : 'Chưa có ghi chú.'
-                  }
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    setDrafts((current) => ({ ...current, [active.id]: value }));
+            {original ? (
+              <aside className="customer-drive-album__feedback">
+                <h2>Yêu cầu chỉnh sửa</h2>
+                <p className="customer-drive-album__meta">
+                  {active.name}
+                  {!original && ' · Bản ' + version}
+                </p>
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void savePhoto(active, note, original && !active.selected ? true : undefined);
                   }}
-                />
-                <div className="customer-drive-album__note-status">
-                  <span role="status">
-                    {dirty
-                      ? 'Chưa lưu'
-                      : annotated(active)
-                        ? original
-                          ? sent
-                            ? 'Đã gửi yêu cầu'
-                            : 'Đã thêm yêu cầu'
-                          : 'Đã lưu'
-                        : ''}
-                  </span>
-                  <span>{note.length.toLocaleString('vi-VN')} / 2.000</span>
-                </div>
-                {canWrite && (
-                  <CustomerButton
-                    type="submit"
-                    fullWidth
-                    disabled={busy || (!dirty && (!original || active.selected))}
-                  >
-                    {busy
-                      ? 'Đang lưu…'
-                      : original
-                        ? active.selected
-                          ? 'Lưu thay đổi'
-                          : 'Thêm yêu cầu'
-                        : 'Lưu góp ý'}
-                  </CustomerButton>
-                )}
-                {dirty && (
-                  <CustomerButton
-                    type="button"
-                    variant="text"
-                    fullWidth
-                    disabled={busy}
-                    onClick={() => clearDraft(active.id)}
-                  >
-                    Bỏ thay đổi ghi chú
-                  </CustomerButton>
-                )}
-                {canWrite && original && active.selected && (
-                  <CustomerButton
-                    type="button"
-                    variant="text"
-                    fullWidth
-                    disabled={busy}
-                    onClick={() => void savePhoto(active, '', false)}
-                  >
-                    Bỏ yêu cầu
-                  </CustomerButton>
-                )}
-                <p className="customer-drive-album__hint" id={noteId + '-hint'}>
-                  {original
-                    ? canWrite
+                >
+                  <label htmlFor={noteId}>Ghi chú cho studio</label>
+                  {canWrite && <span className="customer-drive-album__optional">Tùy chọn</span>}
+                  <CustomerTextarea
+                    id={noteId}
+                    aria-describedby={noteId + '-hint'}
+                    readOnly={!canWrite}
+                    value={note}
+                    rows={5}
+                    maxLength={noteLimit}
+                    placeholder={
+                      canWrite ? 'Ví dụ: Nhờ studio tăng sáng nhẹ phần mặt.' : 'Chưa có ghi chú.'
+                    }
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      setDrafts((current) => ({ ...current, [active.id]: value }));
+                    }}
+                  />
+                  <div className="customer-drive-album__note-status">
+                    <span role="status">
+                      {dirty
+                        ? 'Chưa lưu'
+                        : annotated(active)
+                          ? original
+                            ? sent
+                              ? 'Đã gửi yêu cầu'
+                              : 'Đã thêm yêu cầu'
+                            : 'Đã lưu'
+                          : ''}
+                    </span>
+                    <span>{note.length.toLocaleString('vi-VN')} / 2.000</span>
+                  </div>
+                  {canWrite && (
+                    <CustomerButton
+                      type="submit"
+                      fullWidth
+                      disabled={busy || (!dirty && (!original || active.selected))}
+                    >
+                      {busy ? 'Đang lưu…' : active.selected ? 'Lưu thay đổi' : 'Thêm yêu cầu'}
+                    </CustomerButton>
+                  )}
+                  {dirty && (
+                    <CustomerButton
+                      type="button"
+                      variant="text"
+                      fullWidth
+                      disabled={busy}
+                      onClick={() => clearDraft(active.id)}
+                    >
+                      Bỏ thay đổi ghi chú
+                    </CustomerButton>
+                  )}
+                  {canWrite && original && active.selected && (
+                    <CustomerButton
+                      type="button"
+                      variant="text"
+                      fullWidth
+                      disabled={busy}
+                      onClick={() => void savePhoto(active, '', false)}
+                    >
+                      Bỏ yêu cầu
+                    </CustomerButton>
+                  )}
+                  <p className="customer-drive-album__hint" id={noteId + '-hint'}>
+                    {canWrite
                       ? 'Bạn có thể gửi các yêu cầu cùng lúc từ album.'
                       : sent
                         ? 'Bạn đã gửi danh sách yêu cầu của album.'
-                        : 'Studio đã đóng nhận yêu cầu cho ảnh này.'
-                    : canWrite
-                      ? 'Studio sẽ thấy góp ý này trên đúng ảnh đang xem.'
-                      : 'Góp ý được mở ở bản mới nhất đang chờ nghiệm thu.'}
-                </p>
-              </form>
-              {messages}
-              {!!matchingCount && (
-                <div className="customer-drive-album__feedback-summary">
-                  <MessageSquare size={18} aria-hidden="true" />{' '}
-                  <span>
-                    {matchingCount} ảnh {original ? 'có yêu cầu' : 'đã góp ý'}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFolder('');
-                      filterPhotos(true);
-                      backToGallery();
-                    }}
-                  >
-                    Xem danh sách
-                  </button>
-                </div>
-              )}
-            </aside>
+                        : 'Studio đã đóng nhận yêu cầu cho ảnh này.'}
+                  </p>
+                </form>
+                {messages}
+                {!!matchingCount && (
+                  <div className="customer-drive-album__feedback-summary">
+                    <MessageSquare size={18} aria-hidden="true" />{' '}
+                    <span>
+                      {matchingCount} ảnh {original ? 'có yêu cầu' : 'đã góp ý'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFolder('');
+                        filterPhotos(true);
+                        backToGallery();
+                      }}
+                    >
+                      Xem danh sách
+                    </button>
+                  </div>
+                )}
+              </aside>
+            ) : (
+              <aside className="customer-drive-album__feedback">
+                <h2>Phản hồi chung cho toàn album</h2>
+                <p>Quay lại trang bàn giao ảnh để gửi phản hồi về toàn bộ album của bản này.</p>
+                <CustomerButton asChild variant="secondary">
+                  {embedded ? (
+                    <a href="#delivery-feedback-title">Xem phản hồi album</a>
+                  ) : (
+                    <Link to={feedbackHref}>Xem phản hồi album</Link>
+                  )}
+                </CustomerButton>
+                {messages}
+              </aside>
+            )}
           </div>
         </section>
       )}

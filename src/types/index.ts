@@ -1,11 +1,12 @@
 // Role IDs are stable: retired IDs 2, 4 and 5 must never be reassigned.
-export type UserRole = 0 | 1 | 3 | 6;
+export type UserRole = 0 | 1 | 3 | 6 | 7;
 
 export const ROLE_LABELS: Record<UserRole, string> = {
   0: 'Superadmin',
   1: 'Admin',
   3: 'Thợ chụp ảnh',
   6: 'Khách hàng',
+  7: 'Sale',
 };
 
 export interface User {

@@ -1,6 +1,20 @@
+import {
+  getSalePreparation,
+  savePreparedProposal,
+  stopSalePreparation,
+} from '../services/saleProposalService';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Check, CheckSquare, LoaderCircle, Square } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  CheckSquare,
+  Download,
+  LoaderCircle,
+  Square,
+  Upload,
+} from 'lucide-react';
 import Logo from '@/components/atoms/Logo';
 import { CustomerButton as Button } from '@/components/customer/CustomerButton';
 import {
@@ -229,10 +243,12 @@ function StudentTable({
   students,
   errors = {},
   onChange,
+  disabled,
 }: {
   students: (BookingStudentDraft & { rowNumber?: number })[];
   errors?: WizardErrors;
   onChange?: (index: number, key: keyof BookingStudentDraft, value: string) => void;
+  disabled?: boolean;
 }) {
   return (
     <div
@@ -272,6 +288,7 @@ function StudentTable({
                       <>
                         <Input
                           id={id}
+                          disabled={disabled}
                           aria-label={`${label} học sinh ${index + 1}`}
                           type={max ? 'number' : key === 'phone' ? 'tel' : 'text'}
                           min={max ? 1 : undefined}
@@ -331,12 +348,16 @@ function Field({
 export default function BookingWizardPage() {
   const { user } = useAuth();
   const wizardContainer = useRef<HTMLDivElement>(null);
+  const studentFileInput = useRef<HTMLInputElement>(null);
+  const [excelBusy, setExcelBusy] = useState(false);
+  const [excelError, setExcelError] = useState('');
+  const [excelStatus, setExcelStatus] = useState('');
   const navigate = useNavigate();
   const location = useLocation();
   const [params] = useSearchParams();
   const [draft, setDraft] = useState(() =>
     getInitialDraft(
-      user?.roles.includes(6) ? user._id : null,
+      user && (user.roles.includes(6) || getSalePreparation()) ? user._id : null,
       user?.name,
       {
         packageId: params.get('package')?.slice(0, 100) || '',
@@ -345,7 +366,7 @@ export default function BookingWizardPage() {
         itemId: params.get('item')?.slice(0, 100) || '',
         itemName: params.get('itemName')?.slice(0, 150) || '',
       },
-      !user || user.roles.includes(6),
+      !user || user.roles.includes(6) || !!getSalePreparation(),
       location.state?.bookingDraft as BookingDraft | undefined,
     ),
   );
@@ -426,12 +447,77 @@ export default function BookingWizardPage() {
       ? `Trang phục/phụ kiện tham khảo: ${draft.itemName || draft.itemId} (mã ${draft.itemId})`
       : '',
   ].filter(Boolean);
-  const isClient = !!user?.roles.includes(6);
+  const isClient = !!user?.roles.includes(6) || !!getSalePreparation();
   const accountPath = user ? '/account/orders?tab=bookings' : '/login';
   const returnTo = safeBookingReturnTo(`${location.pathname}${location.search}${location.hash}`);
 
   const updateDraft = (patch: Partial<BookingDraft>) => {
     setDraft((current) => ({ ...current, ...patch }));
+  };
+  const importStudents = async (file: File) => {
+    setExcelBusy(true);
+    setExcelError('');
+    setExcelStatus('Đang đọc file Excel…');
+    try {
+      const { readStudentExcel } = await import('../utils/studentExcel').catch(() => {
+        throw new Error('Chưa tải được công cụ nhập Excel. Vui lòng tải lại trang và thử lại.');
+      });
+      const imported = await readStudentExcel(file);
+      const students = Array.from(
+        { length: Number(draft.members) },
+        (_, index) => draft.students[index] ?? createStudentDraft(),
+      );
+      const emptyRows = students.flatMap((student, index) =>
+        Object.values(student).every((value) => !value.trim()) ? [index] : [],
+      );
+      if (imported.length > emptyRows.length) {
+        throw new Error(
+          `File có ${imported.length} học sinh nhưng bảng chỉ còn ${emptyRows.length} hàng trống. Giảm số dòng trong file hoặc quay lại tăng số thành viên dự kiến.`,
+        );
+      }
+      imported.forEach((student, index) => {
+        students[emptyRows[index]] = student;
+      });
+      const nextDraft = {
+        ...draft,
+        students: [...students, ...draft.students.slice(students.length)],
+      };
+      setDraft(nextDraft);
+      const validation = validateStudents(nextDraft);
+      setErrors(validation);
+      setExcelStatus(
+        `Đã nhập ${imported.length} học sinh vào các hàng trống.${Object.keys(validation).length ? ' Vui lòng sửa các ô được báo lỗi trong bảng.' : ' Bạn có thể chỉnh sửa trước khi tiếp tục.'}`,
+      );
+    } catch (error) {
+      setExcelStatus('');
+      setExcelError(
+        error instanceof Error ? error.message : 'Chưa nhập được file Excel. Vui lòng thử lại.',
+      );
+    } finally {
+      setExcelBusy(false);
+    }
+  };
+  const downloadStudentTemplate = async () => {
+    setExcelBusy(true);
+    setExcelError('');
+    try {
+      const { createStudentExcelTemplate } = await import('../utils/studentExcel');
+      const buffer = await createStudentExcelTemplate();
+      const url = URL.createObjectURL(
+        new Blob([buffer], {
+          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        }),
+      );
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'mau-danh-sach-hoc-sinh.xlsx';
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setExcelError('Chưa tải được file mẫu. Vui lòng thử lại.');
+    } finally {
+      setExcelBusy(false);
+    }
   };
   const buildPayload = () => {
     const context = [
@@ -578,6 +664,14 @@ export default function BookingWizardPage() {
     setDraft(attemptedDraft);
     writeBookingDraft(attemptedDraft);
     try {
+      if (getSalePreparation()) {
+        const proposal = await savePreparedProposal('yearbook', payload);
+        submittedRef.current = true;
+        clearBookingDraft();
+        stopSalePreparation();
+        navigate(`/sales/order-proposals/${proposal._id}`);
+        return;
+      }
       const result = await bookingService.create(payload, idempotencyKey);
       submittedRef.current = true;
       clearBookingDraft();
@@ -1081,7 +1175,52 @@ export default function BookingWizardPage() {
                 Vuốt ngang bảng để xem đủ 7 cột.
               </p>
             </div>
+            <div className="customer-wizard__excel-actions">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={excelBusy}
+                onClick={() => studentFileInput.current?.click()}
+              >
+                <Upload aria-hidden="true" /> Nhập Excel
+              </Button>
+              <Button
+                type="button"
+                variant="text"
+                disabled={excelBusy}
+                onClick={downloadStudentTemplate}
+              >
+                <Download aria-hidden="true" /> Tải file mẫu
+              </Button>
+              <input
+                ref={studentFileInput}
+                type="file"
+                accept=".xlsx"
+                hidden
+                aria-label="Chọn file Excel học sinh"
+                disabled={excelBusy}
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = '';
+                  if (file) void importStudents(file);
+                }}
+              />
+            </div>
+            <p className="customer-caption">
+              Dùng file .xlsx tối đa 5 MB, dữ liệu ở trang tính đầu tiên. Cột Họ tên là bắt buộc;
+              các cột còn lại theo file mẫu. Dữ liệu được điền vào hàng trống, giữ nguyên các hàng
+              đã nhập.
+            </p>
+            {excelError && (
+              <p role="alert" className="customer-wizard__error">
+                {excelError}
+              </p>
+            )}
+            <p role="status" className="customer-caption">
+              {excelStatus}
+            </p>
             <StudentTable
+              disabled={excelBusy}
               students={Array.from(
                 { length: Math.min(1000, Math.max(0, Number(draft.members) || 0)) },
                 (_, index) => draft.students[index] ?? createStudentDraft(),
@@ -1100,10 +1239,15 @@ export default function BookingWizardPage() {
               }}
             />
             <div className="customer-wizard__actions">
-              <Button type="button" variant="secondary" onClick={() => goToStep(2)}>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={excelBusy}
+                onClick={() => goToStep(2)}
+              >
                 <ArrowLeft aria-hidden="true" /> Quay lại
               </Button>
-              <Button type="button" onClick={() => continueFrom(3)}>
+              <Button type="button" disabled={excelBusy} onClick={() => continueFrom(3)}>
                 Xem lại yêu cầu <ArrowRight aria-hidden="true" />
               </Button>
             </div>

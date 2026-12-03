@@ -1,3 +1,8 @@
+import {
+  getSalePreparation,
+  savePreparedProposal,
+  stopSalePreparation,
+} from '../services/saleProposalService';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, CalendarDays, Clock3, Coins, UserRound } from 'lucide-react';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -274,7 +279,11 @@ export default function ConceptBookingPage() {
       navigate('/login', { state: { from: location.pathname } });
       return;
     }
-    if ((customerEmailVerificationEnabled && !user.emailVerifiedAt) || !pkg) return;
+    if (
+      (customerEmailVerificationEnabled && !user.emailVerifiedAt && !getSalePreparation()) ||
+      !pkg
+    )
+      return;
     if (!accepted) {
       setError('Vui lòng xác nhận đồng ý điều khoản đặt chụp trước khi gửi.');
       return;
@@ -288,26 +297,31 @@ export default function ConceptBookingPage() {
     setBusy(true);
     setError('');
     try {
-      const order = await conceptService.checkout(
-        {
-          packageId: pkg._id,
-          packageVersion: pkg.version,
-          startAt: draft.startAt,
-          photographerId: draft.photographerId,
-          costumes: [],
-          wardrobeMeasurements: pkg.costumeCount > 0 ? draft.wardrobeMeasurements : [],
-          contactName: draft.contactName,
-          phone: normalizePhone(draft.phone),
-          people: draft.people,
-          brief: draft.brief,
-          references: draft.referencesText
-            .split('\n')
-            .map((s) => s.trim())
-            .filter(Boolean),
-          accepted,
-        },
-        draft.key,
-      );
+      const payload = {
+        packageId: pkg._id,
+        packageVersion: pkg.version,
+        startAt: draft.startAt,
+        photographerId: draft.photographerId,
+        costumes: [],
+        wardrobeMeasurements: pkg.costumeCount > 0 ? draft.wardrobeMeasurements : [],
+        contactName: draft.contactName,
+        phone: normalizePhone(draft.phone),
+        people: draft.people,
+        brief: draft.brief,
+        references: draft.referencesText
+          .split('\n')
+          .map((s) => s.trim())
+          .filter(Boolean),
+        accepted,
+      };
+      if (getSalePreparation()) {
+        const proposal = await savePreparedProposal('concept', payload);
+        sessionStorage.removeItem(CONCEPT_DRAFT_KEY);
+        stopSalePreparation();
+        navigate(`/sales/order-proposals/${proposal._id}`);
+        return;
+      }
+      const order = await conceptService.checkout(payload, draft.key);
       sessionStorage.removeItem(CONCEPT_DRAFT_KEY);
       navigate(`/account/concept-orders/${order._id}?payment=deposit`, {
         state: { conceptDraft: draft },
@@ -795,7 +809,9 @@ export default function ConceptBookingPage() {
                   </p>
                   {!user ? (
                     <button onClick={() => void submit()}>Đăng nhập để tiếp tục</button>
-                  ) : customerEmailVerificationEnabled && !user.emailVerifiedAt ? (
+                  ) : customerEmailVerificationEnabled &&
+                    !user.emailVerifiedAt &&
+                    !getSalePreparation() ? (
                     <p>
                       Xác thực email trước khi đặt cọc.{' '}
                       <Link to="/account/profile">Cập nhật và xác thực email</Link>. Thông tin buổi

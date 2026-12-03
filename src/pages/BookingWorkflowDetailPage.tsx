@@ -275,7 +275,8 @@ export default function BookingWorkflowDetailPage({
   const { id = '' } = useParams();
   const { user } = useAuth();
   const roles = user?.roles ?? [];
-  const isAdmin = roles.includes(0) || roles.includes(1);
+  const isSale = roles.includes(7);
+  const isAdmin = roles.includes(0) || roles.includes(1) || isSale;
   const isClient = roles.includes(6);
   const isPhotographer = !isAdmin && !isClient && roles.includes(3);
   const canSeeFinancials = isAdmin || isClient;
@@ -458,7 +459,7 @@ export default function BookingWorkflowDetailPage({
       ? workflow.lifecycle === 'confirmed'
       : ['awaiting_deposit', 'ready_to_confirm'].includes(workflow.lifecycle))
   );
-  const isPaymentEntryAvailable = isAdmin;
+  const isPaymentEntryAvailable = isAdmin && !isSale;
   const availablePaymentKinds: Array<'deposit' | 'balance' | 'refund'> = [];
   if (isPaymentEntryAvailable && workflow?.quote?.acceptedAt) {
     if (
@@ -879,7 +880,8 @@ export default function BookingWorkflowDetailPage({
     !!workflow.resources?.scheduleId &&
     workflow.allowedCostumes.length > 0;
   const canUpdateProgress =
-    (isAdmin || (isPhotographer && workflow.resources?.photographers.includes(user?._id ?? ''))) &&
+    ((isAdmin && !isSale) ||
+      (isPhotographer && workflow.resources?.photographers.includes(user?._id ?? ''))) &&
     !!workflow.resources?.scheduleId;
   const nextProgress =
     workflow.lifecycle === 'confirmed'
@@ -2527,7 +2529,7 @@ export default function BookingWorkflowDetailPage({
     now,
   );
   const canSeeDeliveryPanel =
-    isAdmin ||
+    (isAdmin && !isSale) ||
     isPhotographer ||
     (isClient && ['editing', 'delivered', 'completed'].includes(deliveryStage));
   const deliveryPanel = (

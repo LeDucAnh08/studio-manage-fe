@@ -1,3 +1,4 @@
+import SaleDashboardPage from './SaleDashboardPage';
 import { useEffect, useState, useMemo } from 'react';
 import { Calendar, Table as TableIcon } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -528,7 +529,9 @@ const StaffDashboardPage = () => {
 
 const DashboardPage = () => {
   const { user } = useAuth();
-  return user?.roles.some((role) => role === 0 || role === 1) ? (
+  return user?.roles.includes(7) ? (
+    <SaleDashboardPage />
+  ) : user?.roles.some((role) => role === 0 || role === 1) ? (
     <AdminDashboardPage />
   ) : isPersonalPhotographer(user) ? (
     <PhotographerDashboardPage />

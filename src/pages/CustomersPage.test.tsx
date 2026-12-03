@@ -6,6 +6,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import customersReducer from '../store/slices/customersSlice';
 import CustomersPage from './CustomersPage';
 import type { Customer } from '../types';
+vi.mock('../context/AuthContext', () => ({
+  useAuth: () => ({ user: { _id: 'admin', roles: [1] } }),
+}));
 
 const mocks = vi.hoisted(() => ({
   getAll: vi.fn(),

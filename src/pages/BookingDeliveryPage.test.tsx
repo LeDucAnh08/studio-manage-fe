@@ -119,6 +119,7 @@ describe('Private delivery album and customer feedback', () => {
   it('opens the latest photo album with a single feedback form and a profile back link', async () => {
     open();
     await screen.findByText('edited-v2.jpg');
+    expect(screen.getByRole('heading', { name: 'Phản hồi chung cho toàn album' })).toBeVisible();
     expect(screen.getByRole('link', { name: 'Quay lại hồ sơ đơn' })).toHaveAttribute(
       'href',
       '/account/bookings/booking',

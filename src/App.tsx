@@ -1,3 +1,5 @@
+import SaleProposalsPage from './pages/SaleProposalsPage';
+import SalePreparationBanner from './components/SalePreparationBanner';
 import {
   BrowserRouter,
   Routes,
@@ -216,6 +218,7 @@ function App() {
           <BrowserRouter>
             <PageTitleManager />
             <SessionAccessGuard>
+              <SalePreparationBanner />
               <Routes>
                 <Route path="/concept-albums/:publicId" element={<GuestConceptAlbumPage />} />
                 <Route path="/albums/:publicId" element={<AlbumEntry />} />
@@ -228,6 +231,14 @@ function App() {
                   }
                 />
                 <Route element={<CustomerScope />}>
+                  <Route
+                    path="/sales/prepare/yearbook"
+                    element={
+                      <ProtectedRoute allowedRoles={[0, 1, 7]}>
+                        <NewBookingPage />
+                      </ProtectedRoute>
+                    }
+                  />
                   <Route path="/login" element={<LoginPage />} />
                   <Route
                     path="/register"
@@ -280,6 +291,8 @@ function App() {
                     >
                       <Route index element={<Navigate to="orders" replace />} />
                       <Route path="orders" element={<CustomerOrdersPage />} />
+                      <Route path="order-proposals" element={<SaleProposalsPage />} />
+                      <Route path="order-proposals/:id" element={<SaleProposalsPage />} />
                       <Route path="concept-orders/:id" element={<ConceptOrderPage />} />
                       <Route path="concept-orders/:id/delivery" element={<ConceptDeliveryPage />} />
                       <Route
@@ -316,7 +329,7 @@ function App() {
                     <Route
                       path="/rental/start"
                       element={
-                        <ProtectedRoute allowedRoles={[6]}>
+                        <ProtectedRoute allowedRoles={[0, 1, 6, 7]}>
                           <PublicSiteLayout source="costumes">
                             <NewRentalPage />
                           </PublicSiteLayout>
@@ -349,12 +362,20 @@ function App() {
                   <Route
                     path="/"
                     element={
-                      <ProtectedRoute allowedRoles={[0, 1, 3]}>
+                      <ProtectedRoute allowedRoles={[0, 1, 3, 7]}>
                         <Layout />
                       </ProtectedRoute>
                     }
                   >
                     {[...navItems, ...adminItems].map(renderRouteItem)}
+                    <Route
+                      path="sales/order-proposals/:id"
+                      element={
+                        <ProtectedRoute allowedRoles={[0, 1, 7]}>
+                          <SaleProposalsPage />
+                        </ProtectedRoute>
+                      }
+                    />
                     <Route
                       path="settings/costume-types"
                       element={wrapProtected(
@@ -366,7 +387,7 @@ function App() {
                     <Route
                       path="concept-orders/:id"
                       element={
-                        <ProtectedRoute allowedRoles={[0, 1, 3]}>
+                        <ProtectedRoute allowedRoles={[0, 1, 3, 7]}>
                           <ConceptOrderPage />
                         </ProtectedRoute>
                       }
@@ -399,7 +420,7 @@ function App() {
                       <Route
                         path="rental-orders/:id"
                         element={
-                          <ProtectedRoute allowedRoles={[0, 1]}>
+                          <ProtectedRoute allowedRoles={[0, 1, 7]}>
                             <RentalDetailPage />
                           </ProtectedRoute>
                         }
@@ -409,7 +430,7 @@ function App() {
                       <Route
                         path="workflow-bookings/:id"
                         element={
-                          <ProtectedRoute allowedRoles={[0, 1, 3]}>
+                          <ProtectedRoute allowedRoles={[0, 1, 3, 7]}>
                             <BookingWorkflowDetailPage />
                           </ProtectedRoute>
                         }

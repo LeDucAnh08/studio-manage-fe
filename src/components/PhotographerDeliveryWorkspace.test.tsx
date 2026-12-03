@@ -247,6 +247,7 @@ describe('Photographer yearbook delivery steps', () => {
     mocked.act.mockResolvedValue(restarted);
     open(needsRevision);
     expect(await screen.findByText('Làm sáng ảnh tập thể.')).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Phản hồi chung cho toàn album' })).toBeVisible();
     click('Chuyển sang hậu kỳ');
     expect(await screen.findByText('Bản 2 · Bản nháp')).toBeVisible();
     expect(mocked.act).toHaveBeenCalledWith(

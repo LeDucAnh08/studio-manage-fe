@@ -21,7 +21,6 @@ type AlbumPageProps = {
   section?: 'selection' | 'delivery';
   deliveryVersion?: number;
   onAlbumChange?: (album: BookingAlbum | null) => void;
-  canCommentDelivery?: boolean;
   workflowVersion?: number;
   lifecycle?: string;
 };
@@ -45,7 +44,7 @@ export default function BookingAlbumPage(props: AlbumPageProps) {
       embedded={embedded}
       section={props.section}
       deliveryVersion={props.deliveryVersion}
-      canCommentDelivery={props.canCommentDelivery}
+      feedbackHref={account ? `/account/bookings/${id}/delivery` : '/account/orders'}
       onAlbumChange={props.onAlbumChange}
     />
   );
@@ -468,7 +467,7 @@ function StaffBookingAlbum({
                           ? 'Bạn đang xem bản cũ · chỉ xem'
                           : tab === -1
                             ? 'Khách chưa xem được bản này'
-                            : 'Bấm vào ảnh để xem lớn và ghi chú'}
+                            : 'Bấm vào ảnh để xem lớn. Phản hồi chung nằm ở trang bàn giao ảnh.'}
                     </p>
                   </div>
                   <div className="album-actions">
@@ -484,7 +483,7 @@ function StaffBookingAlbum({
                       >
                         <option value="all">Tất cả</option>
                         {tab === 0 && <option value="selected">Đã chọn</option>}
-                        <option value="notes">Có ghi chú</option>
+                        {tab === 0 && <option value="notes">Có ghi chú</option>}
                       </select>
                     </label>
                     {tab === 0 && (
@@ -541,7 +540,7 @@ function StaffBookingAlbum({
                           </button>
                         )}
                       </div>
-                      {photo.note && <p className="album-card__note">{photo.note}</p>}
+                      {tab === 0 && photo.note && <p className="album-card__note">{photo.note}</p>}
                       {tab === 0 && photo.available && (
                         <button
                           className="album-cover-button"
@@ -617,16 +616,18 @@ function StaffBookingAlbum({
                           {selected.selected ? 'Đã chọn · Bỏ chọn' : 'Chọn ảnh này'}
                         </button>
                       )}
-                      <label>
-                        Ghi chú cho studio
-                        <CustomerTextarea
-                          aria-label="Ghi chú cho studio"
-                          rows={5}
-                          maxLength={2000}
-                          value={selected.note}
-                          readOnly
-                        />
-                      </label>
+                      {tab === 0 && (
+                        <label>
+                          Ghi chú cho studio
+                          <CustomerTextarea
+                            aria-label="Ghi chú cho studio"
+                            rows={5}
+                            maxLength={2000}
+                            value={selected.note}
+                            readOnly
+                          />
+                        </label>
+                      )}
                       {error && (
                         <p role="alert" className="album-error">
                           {error}
@@ -637,9 +638,16 @@ function StaffBookingAlbum({
                         <p role={background.failed ? 'alert' : 'status'}>{background.message}</p>
                       )}
                       <button disabled={busy} onClick={() => void refresh()}>
-                        Tải lại album · giữ ghi chú đang viết
+                        Tải lại album
                       </button>
-                      <p className="album-hint">Góp ý của khách được gắn đúng ảnh và phiên bản.</p>
+                      <p className="album-hint">
+                        {tab === 0
+                          ? 'Ghi chú chọn ảnh gốc của khách.'
+                          : 'Xem phản hồi chung cho toàn album tại trang bàn giao ảnh.'}
+                      </p>
+                      {tab > 0 && !embedded && (
+                        <Link to={`/workflow-bookings/${id}/delivery`}>Xem phản hồi album</Link>
+                      )}
                     </aside>
                   </div>
                 )}
