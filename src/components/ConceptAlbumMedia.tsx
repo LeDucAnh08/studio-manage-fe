@@ -109,7 +109,19 @@ export function ConceptPhotoImage({
       clearTimeout(timer);
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [orderId, photo.id, photo.source, photo.available, guest, token, thumbnail, visible, key, attempt, cache]);
+  }, [
+    orderId,
+    photo.id,
+    photo.source,
+    photo.available,
+    guest,
+    token,
+    thumbnail,
+    visible,
+    key,
+    attempt,
+    cache,
+  ]);
 
   return (
     <div ref={element} className={`album-image ${thumbnail ? 'album-image--thumb' : ''}`}>

@@ -578,7 +578,9 @@ describe('concept booking contract', () => {
       await screen.findByRole('heading', { name: 'Thợ chưa có lịch trống cho khung giờ này' }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText('Chỉ các thợ còn trống ở khung giờ đã chọn mới hiển thị portfolio để đặt lịch.'),
+      screen.getByText(
+        'Chỉ các thợ còn trống ở khung giờ đã chọn mới hiển thị portfolio để đặt lịch.',
+      ),
     ).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Thợ An' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Chọn Thợ An' })).not.toBeInTheDocument();
@@ -707,7 +709,9 @@ describe('concept booking contract', () => {
     vi.mocked(conceptService.checkout).mockResolvedValueOnce({ _id: 'new-order' } as ConceptOrder);
     renderWizard();
     await fillWizard();
-    expect(screen.queryByRole('link', { name: 'Cập nhật và xác thực email' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: 'Cập nhật và xác thực email' }),
+    ).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('checkbox'));
     fireEvent.click(screen.getByRole('button', { name: 'Tiếp theo' }));
     await screen.findByText('Thanh toán cọc mới');

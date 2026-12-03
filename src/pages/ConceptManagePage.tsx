@@ -8,6 +8,14 @@ import { Concept, conceptError, conceptService } from '../services/conceptServic
 import '../styles/concept-manage.css';
 
 type ConceptForm = Omit<Concept, '_id'> & { id?: string };
+const serviceFields = [
+  ['price', 'Giá concept (VND)', 1000, 100000000],
+  ['durationMinutes', 'Thời lượng (phút)', 30, 600],
+  ['maxPeople', 'Số người tối đa', 1, 100],
+  ['retouchQuota', 'Số ảnh chỉnh sửa', 1, 500],
+  ['extraPhotoPrice', 'Giá mỗi ảnh thêm (VND)', 1, 100000000],
+  ['costumeCount', 'Số bộ trang phục đi kèm', 0, 100],
+] as const;
 const emptyForm = (): ConceptForm => ({
   name: '',
   description: '',
@@ -20,6 +28,13 @@ const emptyForm = (): ConceptForm => ({
   wardrobeGuidance: '',
   preparation: '',
   gallery: [],
+  price: 0,
+  durationMinutes: 60,
+  maxPeople: 1,
+  retouchQuota: 10,
+  extraPhotoPrice: 0,
+  costumeCount: 0,
+  costumeTypes: [],
 });
 const editForm = ({ _id, ...value }: Concept): ConceptForm => ({
   ...emptyForm(),
@@ -58,6 +73,8 @@ export default function ConceptManagePage() {
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [inlineServices, setInlineServices] = useState(false);
+  const [costumeTypes, setCostumeTypes] = useState<{ _id: string; name: string }[]>([]);
   const [pendingForm, setPendingForm] = useState<ConceptForm | null>(null);
   const receipt = useRef<{ signature: string; key: string } | null>(null);
   const saving = useRef(false);
@@ -72,6 +89,8 @@ export default function ConceptManagePage() {
       .then((data) => {
         if (!active) return;
         setConcepts(data.concepts);
+        setInlineServices(data.capabilities?.conceptServicesInline === true);
+        setCostumeTypes(data.costumeTypes || []);
         const initial = data.concepts[0] ? editForm(data.concepts[0]) : emptyForm();
         setForm(initial);
         setBaseline(initial);
@@ -116,6 +135,21 @@ export default function ConceptManagePage() {
       setError('Vui lòng nhập đường dẫn cho từng ảnh tham khảo hoặc xóa ảnh trống.');
       setSection('gallery');
       return;
+    }
+    if (inlineServices) {
+      for (const [key, label, min, max] of serviceFields) {
+        const value = form[key];
+        if (
+          typeof value !== 'number' ||
+          !Number.isSafeInteger(value) ||
+          value < min ||
+          value > max
+        ) {
+          setError(`${label} phải là số nguyên từ ${min} đến ${max}.`);
+          setSection('general');
+          return;
+        }
+      }
     }
     saving.current = true;
     setBusy(true);
@@ -332,6 +366,48 @@ export default function ConceptManagePage() {
                       </label>
                     </div>
                   </div>
+                  {inlineServices && (
+                    <div className="concept-manage-summary">
+                      {serviceFields.map(([key, label, min, max]) => (
+                        <label className="concept-manage-field" key={key}>
+                          {label}
+                          <input
+                            type="number"
+                            min={min}
+                            max={max}
+                            step={1}
+                            value={Number.isFinite(form[key]) ? form[key] : ''}
+                            onChange={(event) =>
+                              change(
+                                key,
+                                event.target.value === '' ? undefined : Number(event.target.value),
+                              )
+                            }
+                          />
+                        </label>
+                      ))}
+                      <fieldset className="space-y-2">
+                        <legend>Loại trang phục đi kèm</legend>
+                        {costumeTypes.map((type) => (
+                          <label className="flex items-center gap-2" key={type._id}>
+                            <input
+                              type="checkbox"
+                              checked={form.costumeTypes?.includes(type._id) || false}
+                              onChange={(event) =>
+                                change(
+                                  'costumeTypes',
+                                  event.target.checked
+                                    ? [...(form.costumeTypes || []), type._id]
+                                    : (form.costumeTypes || []).filter((id) => id !== type._id),
+                                )
+                              }
+                            />
+                            {type.name}
+                          </label>
+                        ))}
+                      </fieldset>
+                    </div>
+                  )}
                   <div className="concept-manage-visibility">
                     <div>
                       <label htmlFor="concept-visible">Hiển thị concept</label>

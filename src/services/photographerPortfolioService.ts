@@ -15,6 +15,10 @@ export interface PersonalPortfolio {
   revision: number;
   published: boolean;
   hasDraft: boolean;
+  reviewStatus?: 'draft' | 'pending_review' | 'approved' | 'rejected';
+  pendingContentId?: string | null;
+  pendingRevision?: number | null;
+  reviewNote?: string;
 }
 export function previewPortfolio(
   state: PersonalPortfolio,
@@ -69,7 +73,11 @@ export const photographerPortfolioService = {
     return api
       .request<{
         data: PersonalPortfolio;
-      }>({ url: `/photographers/me/portfolio${publish ? '/publish' : ''}`, method: publish ? 'POST' : 'PUT', data })
+      }>({
+        url: `/photographers/me/portfolio${publish ? '/publish' : ''}`,
+        method: publish ? 'POST' : 'PUT',
+        data,
+      })
       .then((r) => r.data.data);
   },
 };

@@ -8,6 +8,7 @@ import { formatDate } from '../utils/format';
 import { vietnamCalendarDate } from '../utils/vietnamCalendarDate';
 import { SCHEDULE_STATUS_COLOR, SCHEDULE_STATUS_LABEL } from '../utils/scheduleConstants';
 import PhotographerCalendarView from '../components/PhotographerCalendarView';
+import PortfolioReview from '../components/PortfolioReview';
 import {
   Badge,
   Button,
@@ -302,6 +303,8 @@ const PhotographerManageDetailPage = () => {
           </div>
         </CardContent>
       </Card>
+
+      <PortfolioReview photographer={photographer._id} />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <SegmentedControl<ViewMode>

@@ -12,7 +12,6 @@ import type { User, UserRole } from '../types';
 import {
   Badge,
   Button,
-  Checkbox,
   ConfirmDialog,
   DataTable,
   FormField,
@@ -20,15 +19,8 @@ import {
   Label,
   Modal,
   PageHeader,
-  Textarea,
 } from '@/components/ui';
 import type { Column } from '@/components/ui';
-import { accountRequestService, type AccountRequest } from '../services/accountRequestService';
-
-const requestErrorText = (error: unknown) =>
-  (error as { response?: { data?: { message?: string } } }).response?.data?.message ??
-  'Không thể xử lý yêu cầu.';
-
 interface FormValues {
   username: string;
   name?: string;
@@ -44,12 +36,6 @@ const UsersPage = () => {
   const [editing, setEditing] = useState<User | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [selectedRoles, setSelectedRoles] = useState<UserRole[]>([]);
-  const [accountRequests, setAccountRequests] = useState<AccountRequest[]>([]);
-  const [accountRequestError, setAccountRequestError] = useState('');
-  const [reviewTarget, setReviewTarget] = useState<AccountRequest | null>(null);
-  const [reviewDecision, setReviewDecision] = useState<'approved' | 'rejected'>('approved');
-  const [reviewNote, setReviewNote] = useState('');
-  const [reviewBusy, setReviewBusy] = useState(false);
   const {
     register,
     handleSubmit,
@@ -59,60 +45,9 @@ const UsersPage = () => {
 
   useEffect(() => {
     dispatch(fetchUsers());
-    accountRequestService
-      .getAll()
-      .then((requests) => {
-        setAccountRequests(requests);
-        setAccountRequestError('');
-      })
-      .catch((error) => setAccountRequestError(requestErrorText(error)));
   }, [dispatch]);
 
-  const openRequestReview = (request: AccountRequest, status: 'approved' | 'rejected') => {
-    setReviewTarget(request);
-    setReviewDecision(status);
-    setReviewNote('');
-  };
-
-  const reviewRequest = async () => {
-    if (!reviewTarget || (reviewDecision === 'rejected' && !reviewNote.trim())) return;
-    setReviewBusy(true);
-    try {
-      await accountRequestService.review(
-        reviewTarget._id,
-        reviewDecision,
-        reviewNote.trim(),
-        reviewDecision === 'approved' ? [reviewTarget.requestedRole] : undefined,
-      );
-      setAccountRequests((current) =>
-        current.map((item) =>
-          item._id === reviewTarget._id
-            ? { ...item, status: reviewDecision, reviewNote: reviewNote.trim() || undefined }
-            : item,
-        ),
-      );
-      if (reviewDecision === 'approved') dispatch(fetchUsers());
-      toast.success(
-        reviewDecision === 'approved'
-          ? `Đã cấp tài khoản cho ${reviewTarget.username}`
-          : 'Đã từ chối yêu cầu',
-      );
-      setReviewTarget(null);
-    } catch (error) {
-      toast.error(requestErrorText(error));
-    } finally {
-      setReviewBusy(false);
-    }
-  };
-
-  const toggleRole = (role: UserRole) =>
-    setSelectedRoles((current) => {
-      if (role === 6) return current.includes(6) ? [] : [6];
-      const internalRoles = current.filter((value) => value !== 6);
-      return internalRoles.includes(role)
-        ? internalRoles.filter((value) => value !== role)
-        : [...internalRoles, role];
-    });
+  const toggleRole = (role: UserRole) => setSelectedRoles([role]);
 
   const openCreate = () => {
     setEditing(null);
@@ -123,14 +58,14 @@ const UsersPage = () => {
 
   const openEdit = (u: User) => {
     setEditing(u);
-    setSelectedRoles(u.roles ?? []);
+    setSelectedRoles((u.roles ?? []).slice(0, 1));
     reset({ username: u.username, name: u.name, isActive: u.isActive });
     setModalOpen(true);
   };
 
   const onSubmit = async (data: FormValues) => {
-    if (!selectedRoles.length) {
-      toast.error('Chọn ít nhất một vai trò cho tài khoản.');
+    if (selectedRoles.length !== 1) {
+      toast.error('Chọn đúng một vai trò cho tài khoản.');
       return;
     }
     const payload = {
@@ -263,67 +198,6 @@ const UsersPage = () => {
         }
       />
 
-      {accountRequestError && (
-        <p role="alert" className="mb-6 rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
-          Không tải được yêu cầu cấp tài khoản: {accountRequestError}
-        </p>
-      )}
-
-      {accountRequests.some((request) => request.status === 'pending') && (
-        <div className="mb-6">
-          <DataTable<AccountRequest>
-            aria-label="Yêu cầu cấp tài khoản"
-            title="Yêu cầu cấp tài khoản"
-            data={accountRequests.filter((request) => request.status === 'pending')}
-            keyExtractor={(request) => request._id}
-            columns={[
-              {
-                key: 'name',
-                header: 'Người yêu cầu',
-                render: (request) => (
-                  <div>
-                    <p className="font-medium">{request.name}</p>
-                    <p className="text-xs text-muted-foreground">{request.username}</p>
-                  </div>
-                ),
-              },
-              {
-                key: 'role',
-                header: 'Vai trò',
-                render: (request) =>
-                  ROLE_LABELS[request.requestedRole] || 'Vai trò đã ngừng sử dụng',
-              },
-              { key: 'phone', header: 'Điện thoại', render: (request) => request.phone || '—' },
-              { key: 'note', header: 'Ghi chú', render: (request) => request.note || '—' },
-              {
-                key: 'actions',
-                header: 'Thao tác',
-                align: 'right',
-                render: (request) => (
-                  <div className="staff-row-actions">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => openRequestReview(request, 'rejected')}
-                    >
-                      Từ chối
-                    </Button>
-                    <Button
-                      size="sm"
-                      disabled={![3].includes(request.requestedRole)}
-                      onClick={() => openRequestReview(request, 'approved')}
-                    >
-                      Cấp tài khoản
-                    </Button>
-                  </div>
-                ),
-              },
-            ]}
-            pagination
-          />
-        </div>
-      )}
-
       <div className="min-w-0">
         <DataTable<User> data={users} keyExtractor={(u) => u._id} columns={columns} />
       </div>
@@ -363,9 +237,12 @@ const UsersPage = () => {
                     key={r}
                     className="flex items-center gap-2 cursor-pointer hover:bg-muted px-1 py-1 rounded"
                   >
-                    <Checkbox
+                    <input
+                      type="radio"
+                      name="account-role"
+                      value={r}
                       checked={selectedRoles.includes(r)}
-                      onCheckedChange={() => toggleRole(r)}
+                      onChange={() => toggleRole(r)}
                     />
                     <Badge variant="secondary">{label}</Badge>
                   </label>
@@ -395,49 +272,6 @@ const UsersPage = () => {
             </Button>
           </div>
         </form>
-      </Modal>
-
-      <Modal
-        open={!!reviewTarget}
-        onOpenChange={(open) => !open && !reviewBusy && setReviewTarget(null)}
-        title={reviewDecision === 'approved' ? 'Cấp tài khoản' : 'Từ chối yêu cầu'}
-        size="sm"
-      >
-        <div className="space-y-4">
-          <p className="text-sm text-muted-foreground">
-            {reviewTarget?.name} ({reviewTarget?.username}) ·{' '}
-            {reviewTarget ? ROLE_LABELS[reviewTarget.requestedRole] : ''}
-          </p>
-          <FormField
-            label={
-              reviewDecision === 'approved' ? 'Ghi chú nội bộ (không bắt buộc)' : 'Lý do từ chối'
-            }
-            required={reviewDecision === 'rejected'}
-          >
-            <Textarea
-              maxLength={1000}
-              rows={4}
-              value={reviewNote}
-              onChange={(event) => setReviewNote(event.target.value)}
-            />
-          </FormField>
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" disabled={reviewBusy} onClick={() => setReviewTarget(null)}>
-              Huỷ
-            </Button>
-            <Button
-              variant={reviewDecision === 'approved' ? 'gradient' : 'destructive'}
-              disabled={reviewBusy || (reviewDecision === 'rejected' && !reviewNote.trim())}
-              onClick={() => void reviewRequest()}
-            >
-              {reviewBusy
-                ? 'Đang xử lý…'
-                : reviewDecision === 'approved'
-                  ? 'Xác nhận cấp tài khoản'
-                  : 'Xác nhận từ chối'}
-            </Button>
-          </div>
-        </div>
       </Modal>
 
       <ConfirmDialog

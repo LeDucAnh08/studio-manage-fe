@@ -52,6 +52,28 @@ beforeEach(() => {
   );
 });
 describe('personal portfolio editing', () => {
+  it('keeps pending review immutable while allowing newer private drafts', async () => {
+    vi.mocked(photographerPortfolioService.get).mockResolvedValue({
+      ...structuredClone(initial),
+      reviewStatus: 'pending_review',
+      pendingRevision: 2,
+    });
+    open();
+    await screen.findByText('Đang chờ quản trị viên duyệt');
+    expect(screen.getByRole('button', { name: 'Gửi quản trị viên duyệt' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Câu định vị riêng'), {
+      target: { value: 'Bản nháp mới hơn' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+    await waitFor(() =>
+      expect(photographerPortfolioService.save).toHaveBeenCalledWith(
+        expect.objectContaining({ pendingRevision: 2 }),
+        expect.objectContaining({ tagline: 'Bản nháp mới hơn' }),
+        {},
+        false,
+      ),
+    );
+  });
   it('loads the existing profile and renders edits with the same public renderer', async () => {
     open();
     const input = await screen.findByLabelText('Câu định vị riêng');

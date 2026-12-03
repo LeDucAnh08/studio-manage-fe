@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('../config/features', () => ({
   clientPortalEnabled: true,
+  customerEmailVerificationEnabled: false,
 }));
 vi.mock('../context/AuthContext', () => ({
   useAuth: () => ({ user: { roles: [6] }, isAuthenticated: true }),

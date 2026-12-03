@@ -368,8 +368,7 @@ export default function PhotographerCalendarView({
                   {event.location || 'Chưa chốt địa điểm'}
                 </p>
                 <div className="pc-role">
-                  {rolePrefix} ·{' '}
-                  <strong>{event.role === 'lead' ? 'Thợ chính' : 'Thợ phụ'}</strong>
+                  {rolePrefix} · <strong>{event.role === 'lead' ? 'Thợ chính' : 'Thợ phụ'}</strong>
                 </div>
                 {onOpenOrder && (event.workflowBooking || event.conceptOrder) && (
                   <button

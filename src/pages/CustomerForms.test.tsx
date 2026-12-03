@@ -277,7 +277,9 @@ describe('Customer form presentation keeps submission contracts', () => {
     renderPage(<ProfilePage />, '/account/profile', '/account/profile');
     expect(screen.getByLabelText('Họ tên hiển thị')).toBeInTheDocument();
     expect(screen.queryByLabelText('Email')).not.toBeInTheDocument();
-    expect(screen.queryByText(/Email chưa được xác minh|Email đã được xác minh/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Email chưa được xác minh|Email đã được xác minh/),
+    ).not.toBeInTheDocument();
   });
   it('saves name and email through the shared profile submit button', async () => {
     mocks.emailVerification = true;

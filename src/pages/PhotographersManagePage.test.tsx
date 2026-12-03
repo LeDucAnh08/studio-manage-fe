@@ -73,7 +73,15 @@ beforeEach(() => {
     data: [
       {
         _id: 'sch-1',
-        customer: { _id: 'c1', className: '12A1', school: 'THPT Nguyễn Trãi', contactName: 'An', contactPhone: '090', contactAddress: 'HN', total: 40 },
+        customer: {
+          _id: 'c1',
+          className: '12A1',
+          school: 'THPT Nguyễn Trãi',
+          contactName: 'An',
+          contactPhone: '090',
+          contactAddress: 'HN',
+          total: 40,
+        },
         package: null,
         costumes: [],
         shootDate: '2026-11-28T02:00:00Z',
@@ -129,7 +137,9 @@ describe('admin photographer management', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Danh sách buổi chụp/ }));
     await waitFor(() =>
-      expect(screen.getByRole('table', { name: 'Danh sách lịch chụp của Lê Minh Đức' })).toBeInTheDocument(),
+      expect(
+        screen.getByRole('table', { name: 'Danh sách lịch chụp của Lê Minh Đức' }),
+      ).toBeInTheDocument(),
     );
   });
 });

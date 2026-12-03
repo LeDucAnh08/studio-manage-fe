@@ -1042,9 +1042,7 @@ export default function BookingWorkflowDetailPage({
       {!isClient &&
         canSeeFinancials &&
         booking.status === 'approved' &&
-        workflow.depositPayment && (
-          <DepositPaymentPanel payment={workflow.depositPayment} />
-        )}
+        workflow.depositPayment && <DepositPaymentPanel payment={workflow.depositPayment} />}
       {paymentRefreshError && (
         <p role="status" className="customer-order-notice">
           {paymentRefreshError}
@@ -1552,16 +1550,19 @@ export default function BookingWorkflowDetailPage({
             <span className="text-muted-foreground">Địa điểm: </span>
             {workflow.quote.proposedSchedule.location}
           </p>
-          {isClient && canSeeFinancials && booking.status === 'approved' && workflow.depositPayment && (
-            <Button asChild>
-              <Link
-                to={`/account/bookings/${id}?payment=deposit`}
-                state={{ ordersReturnTo: backPath }}
-              >
-                Thanh toán cọc
-              </Link>
-            </Button>
-          )}
+          {isClient &&
+            canSeeFinancials &&
+            booking.status === 'approved' &&
+            workflow.depositPayment && (
+              <Button asChild>
+                <Link
+                  to={`/account/bookings/${id}?payment=deposit`}
+                  state={{ ordersReturnTo: backPath }}
+                >
+                  Thanh toán cọc
+                </Link>
+              </Button>
+            )}
           {!!workflow.quote.editingTerms.length && (
             <div>
               <h3 className={customer ? 'customer-order-title' : 'text-sm font-semibold'}>

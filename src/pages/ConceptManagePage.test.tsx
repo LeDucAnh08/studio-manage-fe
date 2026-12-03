@@ -51,6 +51,36 @@ beforeEach(() => {
 });
 
 describe('concept-only admin editor', () => {
+  it('edits inline service pricing and wardrobe types when MySQL capabilities are available', async () => {
+    records[0] = {
+      ...records[0],
+      price: 900000,
+      durationMinutes: 60,
+      maxPeople: 1,
+      retouchQuota: 10,
+      extraPhotoPrice: 70000,
+      costumeCount: 1,
+      costumeTypes: ['type-a'],
+      version: 3,
+    };
+    vi.mocked(conceptService.manage).mockImplementation(async () => ({
+      ...catalog(),
+      capabilities: { conceptServicesInline: true },
+      costumeTypes: [{ _id: 'type-a', name: 'Áo dài' }],
+    }));
+    await open();
+    expect(screen.getByLabelText('Giá concept (VND)')).toHaveValue(900000);
+    expect(screen.getByRole('checkbox', { name: 'Áo dài' })).toBeChecked();
+    fireEvent.change(screen.getByLabelText('Giá concept (VND)'), { target: { value: '950000' } });
+    save();
+    await waitFor(() =>
+      expect(conceptService.save).toHaveBeenCalledWith(
+        'concept',
+        expect.objectContaining({ price: 950000, costumeTypes: ['type-a'], version: 3 }),
+        expect.any(String),
+      ),
+    );
+  });
   it('loads real concept content, searches the list and omits unrelated management', async () => {
     await open();
     expect(screen.getByLabelText(/Tên concept/)).toHaveValue('Chân dung cá nhân');

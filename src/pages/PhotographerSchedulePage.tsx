@@ -6,8 +6,7 @@ import PhotographerCalendarView from '../components/PhotographerCalendarView';
 export default function PhotographerSchedulePage() {
   const { user } = useAuth();
   const loadEvents = useCallback(
-    (from: string, to: string, signal: AbortSignal) =>
-      scheduleService.myCalendar(from, to, signal),
+    (from: string, to: string, signal: AbortSignal) => scheduleService.myCalendar(from, to, signal),
     [],
   );
 

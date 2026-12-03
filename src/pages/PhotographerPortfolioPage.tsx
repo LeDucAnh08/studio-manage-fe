@@ -152,7 +152,9 @@ export default function PhotographerPortfolioPage() {
       setConflict(false);
       setMessage(
         publish
-          ? 'Đã công khai. Portfolio trên website đã được cập nhật.'
+          ? value.reviewStatus
+            ? 'Đã gửi duyệt. Bản công khai được giữ đến khi quản trị viên duyệt.'
+            : 'Đã công khai. Portfolio trên website đã được cập nhật.'
           : 'Đã lưu nháp. Website vẫn giữ bản đã công khai.',
       );
     } catch (e) {
@@ -253,11 +255,15 @@ export default function PhotographerPortfolioPage() {
             >
               {dirty
                 ? 'Có thay đổi chưa lưu'
-                : state.hasDraft
-                  ? 'Có thay đổi chưa công khai'
-                  : state.published
-                    ? 'Đã công khai'
-                    : 'Chưa công khai'}
+                : state.reviewStatus === 'pending_review'
+                  ? 'Đang chờ quản trị viên duyệt'
+                  : state.reviewStatus === 'rejected'
+                    ? 'Bản gửi chưa được duyệt'
+                    : state.hasDraft
+                      ? 'Có thay đổi chưa công khai'
+                      : state.published
+                        ? 'Đã công khai'
+                        : 'Chưa công khai'}
             </span>
           </div>
           <p>Thể hiện phong cách riêng qua từng khung hình.</p>
@@ -274,13 +280,21 @@ export default function PhotographerPortfolioPage() {
           <button
             className="pp-primary"
             onClick={() => void save(true)}
-            disabled={busy || conflict}
+            disabled={busy || conflict || state.reviewStatus === 'pending_review'}
           >
             <Upload size={16} />
-            Công khai
+            {state.reviewStatus ? 'Gửi quản trị viên duyệt' : 'Công khai'}
           </button>
         </div>
       </header>
+      {state.reviewStatus === 'pending_review' && (
+        <p role="status">
+          Bản đã gửi đang chờ duyệt. Bạn có thể tiếp tục lưu nháp; bản gửi duyệt được giữ nguyên.
+        </p>
+      )}
+      {state.reviewStatus === 'rejected' && state.reviewNote && (
+        <p role="status">Lý do chưa duyệt: {state.reviewNote}</p>
+      )}
       {busy && <p role="status">Đang lưu portfolio…</p>}
       {message && (
         <p className="pp-success" role="status">
@@ -602,7 +616,9 @@ export default function PhotographerPortfolioPage() {
             )}
           </div>
           <p className="pp-hint">
-            Lưu nháp để tiếp tục chỉnh sửa. Nội dung chỉ lên website khi bạn công khai.
+            {state.reviewStatus
+              ? 'Lưu nháp để tiếp tục chỉnh sửa. Nội dung được công khai sau khi quản trị viên duyệt.'
+              : 'Lưu nháp để tiếp tục chỉnh sửa. Nội dung chỉ lên website khi bạn công khai.'}
           </p>
         </section>
         <aside className="pp-preview" aria-label="Xem trước trang công khai">

@@ -44,13 +44,7 @@ function Image({
   large?: boolean;
 }) {
   return (
-    <ConceptPhotoImage
-      orderId={id}
-      photo={photo}
-      guest={guest}
-      token={token}
-      thumbnail={!large}
-    />
+    <ConceptPhotoImage orderId={id} photo={photo} guest={guest} token={token} thumbnail={!large} />
   );
 }
 function Gallery({
@@ -190,7 +184,9 @@ function Gallery({
           </article>
         ))}
       </div>
-      {gridPhotos.length > limit && <Button onClick={() => setLimit(limit + 16)}>Xem thêm ảnh</Button>}
+      {gridPhotos.length > limit && (
+        <Button onClick={() => setLimit(limit + 16)}>Xem thêm ảnh</Button>
+      )}
       <Dialog.Root
         open={!!current}
         onOpenChange={(open) => {
@@ -351,7 +347,9 @@ export default function ConceptAlbumPanel({
           <h2 className={customer ? 'customer-section-title' : undefined}>Album và hậu kỳ</h2>
         </div>
         {!!album?.deliveryVersion && (
-          <span className={customer ? 'customer-status' : 'rounded-full bg-muted px-3 py-1 text-sm'}>
+          <span
+            className={customer ? 'customer-status' : 'rounded-full bg-muted px-3 py-1 text-sm'}
+          >
             Bản bàn giao {album.deliveryVersion}
           </span>
         )}

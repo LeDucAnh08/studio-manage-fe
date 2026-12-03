@@ -176,10 +176,7 @@ export default function ConceptBookingPage() {
       return;
     }
     const cacheKey = pkg._id + ':' + month;
-    if (
-      loadedMonths.current[cacheKey] &&
-      Date.now() - loadedMonths.current[cacheKey] < 30000
-    ) {
+    if (loadedMonths.current[cacheKey] && Date.now() - loadedMonths.current[cacheKey] < 30000) {
       setLoadingDays(false);
       setAvailabilityError('');
       return;
@@ -655,9 +652,7 @@ export default function ConceptBookingPage() {
                       <UserRound size={20} aria-hidden="true" />
                       <span className="sr-only">Thợ chụp</span>
                     </dt>
-                    <dd>
-                      {photographer?.name || 'Đang tải thông tin thợ…'}
-                    </dd>
+                    <dd>{photographer?.name || 'Đang tải thông tin thợ…'}</dd>
                   </div>
                   <div>
                     <dt>

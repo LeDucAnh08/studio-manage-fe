@@ -398,7 +398,9 @@ const FinancePage = () => {
           )}
         </button>
       ),
-      render: (t) => <span className="tabular-nums text-muted-foreground">{formatDate(t.date)}</span>,
+      render: (t) => (
+        <span className="tabular-nums text-muted-foreground">{formatDate(t.date)}</span>
+      ),
     },
     {
       key: 'category',

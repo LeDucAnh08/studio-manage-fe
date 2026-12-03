@@ -4,11 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ConceptDeliveryPage from './ConceptDeliveryPage';
 import { ConceptDeliveryWorkspace } from '@/components/ConceptDeliveryWorkspace';
 import { CustomerAppearanceContext } from '@/components/customer/CustomerAppearance';
-import {
-  conceptService,
-  type ConceptAlbum,
-  type ConceptOrder,
-} from '@/services/conceptService';
+import { conceptService, type ConceptAlbum, type ConceptOrder } from '@/services/conceptService';
 
 const auth = vi.hoisted(() => ({ user: { _id: 'client-1', roles: [6], name: 'Khách An' } }));
 vi.mock('@/context/AuthContext', () => ({ useAuth: () => auth }));
@@ -119,7 +115,9 @@ describe('concept yearbook-style delivery flow', () => {
             round: 1,
             version: 1,
             at: '2026-11-15T11:00:00Z',
-            items: [{ photoId: 'general', note: 'Chỉnh da mịn hơn một chút nhé.', resolved: false }],
+            items: [
+              { photoId: 'general', note: 'Chỉnh da mịn hơn một chút nhé.', resolved: false },
+            ],
           },
         ],
         version: 4,

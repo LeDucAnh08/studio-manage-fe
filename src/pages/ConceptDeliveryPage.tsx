@@ -404,7 +404,9 @@ function ConceptDriveGallery({
             </CustomerButton>
             <header className="customer-drive-album__viewer-heading">
               <div>
-                <h2>{original && !replacementByOriginal.has(active.id) ? 'Ảnh gốc' : 'Ảnh đã chỉnh'}</h2>
+                <h2>
+                  {original && !replacementByOriginal.has(active.id) ? 'Ảnh gốc' : 'Ảnh đã chỉnh'}
+                </h2>
                 <p className="customer-drive-album__meta">
                   {album.title}
                   {!original && ` · Bản ${version}`}
@@ -508,7 +510,9 @@ function ConceptDriveGallery({
                       rows={5}
                       maxLength={noteLimit}
                       placeholder={
-                        canRequest ? 'Ví dụ: Nhờ studio tăng sáng nhẹ phần mặt.' : 'Chưa có ghi chú.'
+                        canRequest
+                          ? 'Ví dụ: Nhờ studio tăng sáng nhẹ phần mặt.'
+                          : 'Chưa có ghi chú.'
                       }
                       onChange={(event) =>
                         setDrafts((current) => ({ ...current, [active.id]: event.target.value }))
@@ -521,7 +525,11 @@ function ConceptDriveGallery({
                       <span>{note.length.toLocaleString('vi-VN')} / 2.000</span>
                     </div>
                     {canRequest && (
-                      <CustomerButton type="submit" fullWidth disabled={busy || (!dirty && !!active.selected)}>
+                      <CustomerButton
+                        type="submit"
+                        fullWidth
+                        disabled={busy || (!dirty && !!active.selected)}
+                      >
                         {active.selected ? 'Lưu thay đổi' : 'Chọn ảnh này'}
                       </CustomerButton>
                     )}
@@ -894,7 +902,8 @@ export default function ConceptDeliveryPage() {
                     Bạn đang xem bản cũ. Chọn bản mới nhất để gửi phản hồi hoặc xác nhận ảnh đạt yêu
                     cầu.
                   </p>
-                ) : canRespond && (album?.status === 'delivered' || album?.status === 'completed') ? (
+                ) : canRespond &&
+                  (album?.status === 'delivered' || album?.status === 'completed') ? (
                   <>
                     <form
                       className="delivery-page__feedback-form"

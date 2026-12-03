@@ -432,7 +432,9 @@ export function ConceptDeliveryWorkspace({
   const latest = album?.deliveryVersion || 0;
   const published = !!album && album.status !== 'draft';
   const accepted = album?.status === 'completed' || order.status === 'completed';
-  const balancePaid = order.paymentRequests?.some((p) => p.kind === 'balance' && p.status === 'paid');
+  const balancePaid = order.paymentRequests?.some(
+    (p) => p.kind === 'balance' && p.status === 'paid',
+  );
   const needsRevision = album?.status === 'revising';
   const editing =
     !album || ['draft', 'retouching', 'revising', 'queued', 'selecting'].includes(album.status);
@@ -461,10 +463,8 @@ export function ConceptDeliveryWorkspace({
   };
 
   const deliveries = [...(album?.deliveries || [])].sort((a, b) => b.version - a.version);
-  const selectedDelivery =
-    deliveries.find((d) => d.version === versionOverride) ?? deliveries[0];
-  const deliveryPhotos =
-    album?.photos.filter((p) => p.version === selectedDelivery?.version) || [];
+  const selectedDelivery = deliveries.find((d) => d.version === versionOverride) ?? deliveries[0];
+  const deliveryPhotos = album?.photos.filter((p) => p.version === selectedDelivery?.version) || [];
   const driveDeliveryPhotos = deliveryPhotos.filter((p) => p.source !== 'local');
   const localDeliveryPhotos = deliveryPhotos.filter((p) => p.source === 'local');
   const feedbackRounds = (album?.feedbackRounds || []).filter(
@@ -476,9 +476,7 @@ export function ConceptDeliveryWorkspace({
 
   const exportNames = (roundNumber?: number) => {
     const names = roundNumber
-      ? album?.selections
-          .find((s) => s.round === roundNumber)
-          ?.photos.map((p) => p.name) || []
+      ? album?.selections.find((s) => s.round === roundNumber)?.photos.map((p) => p.name) || []
       : requests.filter((p) => p.available).map((p) => p.name);
     const output = names
       .map((name) => (extension ? name : name.replace(/\.[^.]+$/, '')))
@@ -933,10 +931,7 @@ export function ConceptDeliveryWorkspace({
           </>
         ) : (
           <>
-            <DeliveryHeading
-              title="Chuẩn bị ảnh đã chỉnh"
-              badge={`Bản ${latest + 1} · Bản nháp`}
-            />
+            <DeliveryHeading title="Chuẩn bị ảnh đã chỉnh" badge={`Bản ${latest + 1} · Bản nháp`} />
             <div className="photographer-delivery__split">
               {album ? (
                 <form
@@ -984,7 +979,10 @@ export function ConceptDeliveryWorkspace({
                 </form>
               ) : (
                 <div className="photographer-delivery__export">
-                  <p>Bạn có thể tải ảnh đã chỉnh trực tiếp lên hệ thống bên dưới, hoặc lấy ảnh gốc từ Drive trước.</p>
+                  <p>
+                    Bạn có thể tải ảnh đã chỉnh trực tiếp lên hệ thống bên dưới, hoặc lấy ảnh gốc từ
+                    Drive trước.
+                  </p>
                   <Button type="button" variant="outline" onClick={() => setStep('album')}>
                     Mở bước album ảnh gốc
                   </Button>
@@ -1010,7 +1008,9 @@ export function ConceptDeliveryWorkspace({
               <div className="photographer-delivery__export">
                 <ConceptLocalUpload
                   orderId={id}
-                  previous={album?.photos.filter((p) => p.version === latest && p.source === 'local')}
+                  previous={album?.photos.filter(
+                    (p) => p.version === latest && p.source === 'local',
+                  )}
                   onChange={setUploadIds}
                   onBusy={setUploadBusy}
                 />
@@ -1086,19 +1086,17 @@ export function ConceptDeliveryWorkspace({
               <div key={reqItem.id} className="rounded-lg border p-3 text-sm space-y-2">
                 <p>
                   <strong>Bản v{reqItem.version}</strong> ·{' '}
-                  {
-                    (
-                      {
-                        requested: 'Chờ báo giá',
-                        quoted: 'Đã báo giá',
-                        awaiting_payment: 'Chờ thanh toán',
-                        paid: 'Đã thanh toán',
-                        processing: 'Đang xử lý',
-                        resolved: 'Đã giao',
-                        declined: 'Đã hủy',
-                      } as Record<string, string>
-                    )[reqItem.status] || reqItem.status
-                  }
+                  {(
+                    {
+                      requested: 'Chờ báo giá',
+                      quoted: 'Đã báo giá',
+                      awaiting_payment: 'Chờ thanh toán',
+                      paid: 'Đã thanh toán',
+                      processing: 'Đang xử lý',
+                      resolved: 'Đã giao',
+                      declined: 'Đã hủy',
+                    } as Record<string, string>
+                  )[reqItem.status] || reqItem.status}
                 </p>
                 {reqItem.items.map((item, idx) => (
                   <div key={idx} className="flex flex-wrap items-center justify-between gap-2">
@@ -1162,7 +1160,9 @@ export function ConceptDeliveryWorkspace({
                     <Button
                       type="button"
                       size="sm"
-                      disabled={activeWork || !quotes[reqItem.id]?.amount || !quotes[reqItem.id]?.terms}
+                      disabled={
+                        activeWork || !quotes[reqItem.id]?.amount || !quotes[reqItem.id]?.terms
+                      }
                       onClick={() =>
                         void command('quote', {
                           requestId: reqItem.id,
@@ -1286,12 +1286,14 @@ export function ConceptDeliveryWorkspace({
                   onSubmit={(event) => {
                     event.preventDefault();
                     if (!revisionNote.trim()) return;
-                    void command('start', { revision: true, note: revisionNote.trim() }).then((ok) => {
-                      if (ok) {
-                        setRevisionNote('');
-                        setStep('edited');
-                      }
-                    });
+                    void command('start', { revision: true, note: revisionNote.trim() }).then(
+                      (ok) => {
+                        if (ok) {
+                          setRevisionNote('');
+                          setStep('edited');
+                        }
+                      },
+                    );
                   }}
                 >
                   <label htmlFor={`${formId}-revision`}>Lý do bắt đầu chỉnh lại</label>

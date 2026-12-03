@@ -14,6 +14,14 @@ export interface Concept {
   preparation?: string;
   gallery?: { url: string; caption: string }[];
   active: boolean;
+  price?: number;
+  durationMinutes?: number;
+  maxPeople?: number;
+  retouchQuota?: number;
+  extraPhotoPrice?: number;
+  costumeCount?: number;
+  costumeTypes?: string[];
+  version?: number;
 }
 export interface ConceptPackage {
   _id: string;
@@ -237,6 +245,7 @@ export interface Profile extends PhotographerContent {
   portfolio: { concept: string; url: string; caption: string; permitted: boolean }[];
 }
 export interface ManagedCatalog extends Catalog {
+  capabilities?: { conceptServicesInline?: boolean };
   profiles: Profile[];
   photographers: Photographer[];
   costumeTypes: { _id: string; name: string }[];

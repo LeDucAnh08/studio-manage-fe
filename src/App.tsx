@@ -17,7 +17,6 @@ import ProtectedRoute from './components/ProtectedRoute';
 import Layout from './components/Layout/Layout';
 import StaffScope from './components/Layout/StaffScope';
 import LoginPage from './pages/LoginPage';
-import RegisterRequestPage from './pages/RegisterRequestPage';
 import ClientRegisterPage from './pages/ClientRegisterPage';
 import ClientLayout from './components/Layout/ClientLayout';
 import PublicSiteLayout from './components/Layout/PublicSiteLayout';
@@ -282,10 +281,7 @@ function App() {
                       <Route index element={<Navigate to="orders" replace />} />
                       <Route path="orders" element={<CustomerOrdersPage />} />
                       <Route path="concept-orders/:id" element={<ConceptOrderPage />} />
-                      <Route
-                        path="concept-orders/:id/delivery"
-                        element={<ConceptDeliveryPage />}
-                      />
+                      <Route path="concept-orders/:id/delivery" element={<ConceptDeliveryPage />} />
                       <Route
                         path="bookings"
                         element={<Navigate to="/account/orders?tab=bookings" replace />}
@@ -349,7 +345,7 @@ function App() {
                     path="/staff/login"
                     element={<SearchPreservingRedirect pathname="/login" />}
                   />
-                  <Route path="/staff-register" element={<RegisterRequestPage />} />
+                  <Route path="/staff-register" element={<Navigate to="/staff/login" replace />} />
                   <Route
                     path="/"
                     element={

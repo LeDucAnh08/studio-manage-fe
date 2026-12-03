@@ -31,12 +31,7 @@ export const scheduleService = {
         signal,
       })
       .then((r) => r.data.data),
-  photographerCalendar: (
-    photographerId: string,
-    from: string,
-    to: string,
-    signal?: AbortSignal,
-  ) =>
+  photographerCalendar: (photographerId: string, from: string, to: string, signal?: AbortSignal) =>
     api
       .get<
         ApiResponse<PersonalSchedule[]>
