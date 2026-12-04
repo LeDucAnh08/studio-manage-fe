@@ -139,6 +139,10 @@ describe('Sidebar navigation', () => {
     );
     expect(screen.queryByRole('link', { name: 'Chụp concept' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Quản lý concept' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Quản lý gói kỷ yếu' })).toHaveAttribute(
+      'href',
+      '/settings/packages',
+    );
     expect(screen.getByRole('link', { name: 'Đơn chụp ảnh' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Quản lý thợ' })).toHaveAttribute(
       'href',

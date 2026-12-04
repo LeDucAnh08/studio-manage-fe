@@ -4,6 +4,7 @@ import { ExternalLink, ImageIcon, Plus, Search, Trash2 } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { ConfirmDialog } from '../components/ui/confirm-dialog';
 import { usePortfolioUnsavedChanges } from '../hooks/usePortfolioUnsavedChanges';
+import { DEFAULT_PRINT_GIFT, PrintGiftFields } from '../components/PrintGiftFields';
 import { Concept, conceptError, conceptService } from '../services/conceptService';
 import '../styles/concept-manage.css';
 
@@ -35,10 +36,12 @@ const emptyForm = (): ConceptForm => ({
   extraPhotoPrice: 0,
   costumeCount: 0,
   costumeTypes: [],
+  printGift: { ...DEFAULT_PRINT_GIFT },
 });
 const editForm = ({ _id, ...value }: Concept): ConceptForm => ({
   ...emptyForm(),
   ...value,
+  printGift: { ...DEFAULT_PRINT_GIFT, ...(value.printGift || {}) },
   id: _id,
 });
 const sections = [
@@ -421,6 +424,13 @@ export default function ConceptManagePage() {
                       onChange={(event) => change('active', event.target.checked)}
                     />
                   </div>
+                  {inlineServices && (
+                    <PrintGiftFields
+                      value={form.printGift}
+                      disabled={busy}
+                      onChange={(next) => change('printGift', next)}
+                    />
+                  )}
                 </Tabs.Content>
                 <Tabs.Content value="introduction" className="concept-manage-panel">
                   {textFields([

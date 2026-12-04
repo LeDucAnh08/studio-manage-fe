@@ -39,6 +39,8 @@ import RentalCatalogPage from './pages/RentalCatalogPage';
 import NewRentalPage from './pages/NewRentalPage';
 import RentalDetailPage from './pages/RentalDetailPage';
 import ProfilePage from './pages/ProfilePage';
+import PrintOrderWizardPage from './pages/PrintOrderWizardPage';
+import PrintOrderDetailPage from './pages/PrintOrderDetailPage';
 import CustomerScope from './components/customer/CustomerScope';
 import CustomerToastContainer from './components/customer/CustomerToastContainer';
 import 'react-toastify/dist/ReactToastify.css';
@@ -291,6 +293,12 @@ function App() {
                     >
                       <Route index element={<Navigate to="orders" replace />} />
                       <Route path="orders" element={<CustomerOrdersPage />} />
+                      <Route path="print/new" element={<PrintOrderWizardPage />} />
+                      <Route
+                        path="print/from-album/:sourceType/:sourceOrderId"
+                        element={<PrintOrderWizardPage />}
+                      />
+                      <Route path="print/:id" element={<PrintOrderDetailPage />} />
                       <Route path="order-proposals" element={<SaleProposalsPage />} />
                       <Route path="order-proposals/:id" element={<SaleProposalsPage />} />
                       <Route path="concept-orders/:id" element={<ConceptOrderPage />} />

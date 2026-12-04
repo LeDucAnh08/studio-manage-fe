@@ -120,6 +120,20 @@ export interface PackageDetails {
   gallery: PackageImage[];
 }
 
+export interface PrintGiftConfig {
+  enabled: boolean;
+  quantity: number;
+  sizeId?: string;
+  sizeName?: string;
+  materialId?: string;
+  materialName?: string;
+  includeFrame: boolean;
+  includeGlass: boolean;
+  allowCustomConfig: boolean;
+  extraPrintPrice: number;
+  validDays?: number | null;
+}
+
 export interface Package {
   _id: string;
   name: string;
@@ -137,6 +151,7 @@ export interface Package {
   isPopular?: boolean;
   details?: PackageDetails;
   detailsVersion?: number;
+  printGift?: PrintGiftConfig;
   createdAt?: string;
 }
 

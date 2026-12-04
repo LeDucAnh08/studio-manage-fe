@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { CustomerConceptOrders } from '../components/customer/CustomerConceptOrders';
+import { CustomerPrintOrders } from '../components/customer/CustomerPrintOrders';
 import { customerEmailVerificationEnabled } from '../config/features';
 import { CustomerBookingOrders } from '../components/customer/CustomerBookingOrders';
 import { CustomerRentalOrders } from '../components/customer/CustomerRentalOrders';
@@ -13,7 +14,13 @@ export default function CustomerOrdersPage() {
   const [params, setParams] = useSearchParams();
   const requested = params.get('tab');
   const tab =
-    requested === 'concepts' ? 'concepts' : requested === 'rentals' ? 'rentals' : 'bookings';
+    requested === 'concepts'
+      ? 'concepts'
+      : requested === 'rentals'
+        ? 'rentals'
+        : requested === 'prints'
+          ? 'prints'
+          : 'bookings';
   useEffect(() => {
     if (requested !== null && requested !== tab) {
       setParams(
@@ -50,6 +57,7 @@ export default function CustomerOrdersPage() {
           <Tabs.Trigger value="bookings">Chụp ảnh</Tabs.Trigger>
           <Tabs.Trigger value="rentals">Thuê trang phục</Tabs.Trigger>
           <Tabs.Trigger value="concepts">Chụp concept</Tabs.Trigger>
+          <Tabs.Trigger value="prints">In ảnh</Tabs.Trigger>
         </Tabs.List>
         <Tabs.Content value="bookings" className="customer-order-panel">
           {tab === 'bookings' && <CustomerBookingOrders />}
@@ -59,6 +67,9 @@ export default function CustomerOrdersPage() {
         </Tabs.Content>
         <Tabs.Content value="concepts" className="customer-order-panel">
           {tab === 'concepts' && <CustomerConceptOrders />}
+        </Tabs.Content>
+        <Tabs.Content value="prints" className="customer-order-panel">
+          {tab === 'prints' && <CustomerPrintOrders />}
         </Tabs.Content>
       </Tabs.Root>
     </div>

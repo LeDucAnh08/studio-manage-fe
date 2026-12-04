@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { useForm, Controller } from 'react-hook-form';
@@ -7,7 +7,8 @@ import { packageService } from '../services/packageService';
 import { costumeTypeService } from '../services/costumeTypeService';
 import { useAppDispatch, useAppSelector } from '../store';
 import { fetchPackages } from '../store/slices/packagesSlice';
-import type { CostumeType, Package } from '../types';
+import type { CostumeType, Package, PrintGiftConfig } from '../types';
+import { DEFAULT_PRINT_GIFT, PrintGiftFields } from '../components/PrintGiftFields';
 import {
   Badge,
   Button,
@@ -20,6 +21,7 @@ import {
   Modal,
   MultiSelect,
   PageHeader,
+  SearchInput,
   Select,
   SelectContent,
   SelectItem,
@@ -43,6 +45,15 @@ const durationLabel: Record<string, string> = {
 
 const NO_DURATION = '__none__';
 
+const parseOptionalNumber = (value: unknown) => {
+  if (value === '' || value === null || value === undefined) return undefined;
+  const num = Number(value);
+  return Number.isNaN(num) ? Number.NaN : num;
+};
+
+const apiErrorMessage = (error: unknown, fallback: string) =>
+  (error as { response?: { data?: { message?: string } } })?.response?.data?.message || fallback;
+
 interface PackageFormValues {
   name: string;
   pricePerMember: number;
@@ -63,9 +74,11 @@ const PackagesPage = () => {
   const { list: packages, loading, error } = useAppSelector((s) => s.packages);
   const [allCostumes, setAllCostumes] = useState<CostumeType[]>([]);
   const [selectedCostumes, setSelectedCostumes] = useState<string[]>([]);
+  const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Package | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [printGift, setPrintGift] = useState<PrintGiftConfig>(DEFAULT_PRINT_GIFT);
 
   const {
     register,
@@ -77,13 +90,42 @@ const PackagesPage = () => {
 
   useEffect(() => {
     dispatch(fetchPackages());
-    costumeTypeService.getAll().then(setAllCostumes);
+    costumeTypeService
+      .getAll()
+      .then(setAllCostumes)
+      .catch(() => setAllCostumes([]));
   }, [dispatch]);
+
+  const filteredPackages = useMemo(() => {
+    const keyword = search.trim().toLowerCase();
+    if (!keyword) return packages;
+    return packages.filter(
+      (pkg) =>
+        pkg.name.toLowerCase().includes(keyword) ||
+        (pkg.description ?? '').toLowerCase().includes(keyword),
+    );
+  }, [packages, search]);
+
+  const confirmPackage = packages.find((pkg) => pkg._id === confirmId);
 
   const openCreate = () => {
     setEditing(null);
     setSelectedCostumes([]);
-    reset({ editingScope: 'full', depositPercent: 30, depositHoldHours: 24 });
+    setPrintGift(DEFAULT_PRINT_GIFT);
+    reset({
+      name: '',
+      pricePerMember: undefined,
+      depositPercent: 30,
+      depositHoldHours: 24,
+      duration: undefined,
+      costumes: [],
+      crewRatio: '',
+      editingScope: 'full',
+      deliveryDays: undefined,
+      studentsPerCrew: undefined,
+      description: '',
+      isPopular: false,
+    });
     setModalOpen(true);
   };
 
@@ -91,6 +133,7 @@ const PackagesPage = () => {
     setEditing(pkg);
     const costumeIds = (pkg.costumes ?? []).map((c) => c._id);
     setSelectedCostumes(costumeIds);
+    setPrintGift({ ...DEFAULT_PRINT_GIFT, ...(pkg.printGift || {}) });
     reset({
       name: pkg.name,
       pricePerMember: pkg.pricePerMember,
@@ -98,11 +141,11 @@ const PackagesPage = () => {
       depositHoldHours: pkg.depositHoldHours ?? 24,
       duration: pkg.duration,
       costumes: costumeIds,
-      crewRatio: pkg.crewRatio,
+      crewRatio: pkg.crewRatio ?? '',
       editingScope: pkg.editingScope ?? 'full',
       deliveryDays: pkg.deliveryDays,
       studentsPerCrew: pkg.studentsPerCrew,
-      description: pkg.description,
+      description: pkg.description ?? '',
       isPopular: pkg.isPopular ?? false,
     });
     setModalOpen(true);
@@ -110,7 +153,16 @@ const PackagesPage = () => {
 
   const onSubmit = async (data: PackageFormValues) => {
     try {
-      const payload = { ...data, costumes: selectedCostumes };
+      const payload = {
+        ...data,
+        name: data.name.trim(),
+        description: data.description?.trim() ?? '',
+        costumes: selectedCostumes,
+        duration: editing ? (data.duration ?? null) : data.duration,
+        deliveryDays: editing ? (data.deliveryDays ?? null) : data.deliveryDays,
+        studentsPerCrew: editing ? (data.studentsPerCrew ?? null) : data.studentsPerCrew,
+        printGift,
+      };
       if (editing) {
         await packageService.update(editing._id, payload);
         toast.success('Cập nhật gói chụp thành công!');
@@ -120,8 +172,8 @@ const PackagesPage = () => {
       }
       setModalOpen(false);
       dispatch(fetchPackages());
-    } catch {
-      toast.error('Có lỗi xảy ra, vui lòng thử lại.');
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Có lỗi xảy ra, vui lòng thử lại.'));
     }
   };
 
@@ -131,8 +183,8 @@ const PackagesPage = () => {
       await packageService.remove(confirmId);
       toast.success('Đã xoá gói chụp.');
       dispatch(fetchPackages());
-    } catch {
-      toast.error('Xoá thất bại, vui lòng thử lại.');
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Xoá thất bại, vui lòng thử lại.'));
     }
     setConfirmId(null);
   };
@@ -248,8 +300,8 @@ const PackagesPage = () => {
     <div className="staff-packages">
       <PageHeader
         as="h1"
-        title="Gói chụp"
-        description="Cấu hình các gói chụp ảnh và thời lượng."
+        title="Quản lý gói chụp kỷ yếu"
+        description="Thêm, sửa, xoá và cấu hình giá, thời lượng, ekip, trang phục cho các gói chụp kỷ yếu."
         action={
           <Button variant="gradient" onClick={openCreate}>
             <Plus />
@@ -257,6 +309,17 @@ const PackagesPage = () => {
           </Button>
         }
       />
+
+      <div className="mb-4 max-w-md">
+        <SearchInput
+          value={search}
+          onChange={setSearch}
+          onSearch={() => {}}
+          onClear={() => setSearch('')}
+          placeholder="Tìm theo tên hoặc mô tả gói…"
+          aria-label="Tìm kiếm gói chụp kỷ yếu"
+        />
+      </div>
 
       {error && (
         <div role="alert" className="rounded-lg border bg-card p-4 mb-4">
@@ -275,9 +338,11 @@ const PackagesPage = () => {
             <DataTable<Package>
               aria-label="Gói chụp"
               className="staff-packages-table"
-              data={packages}
+              data={filteredPackages}
               keyExtractor={(pkg) => pkg._id}
-              emptyTitle="Chưa có gói chụp nào"
+              emptyTitle={
+                search.trim() ? 'Không tìm thấy gói chụp phù hợp' : 'Chưa có gói chụp nào'
+              }
               columns={columns}
             />
           </div>
@@ -302,27 +367,38 @@ const PackagesPage = () => {
               <Input
                 id="pkgName"
                 placeholder="VD: Gói cơ bản, Gói nâng cao..."
-                {...register('name', { required: true })}
+                {...register('name', {
+                  required: true,
+                  validate: (v) => v.trim().length > 0,
+                })}
               />
             </FormField>
             <FormField
               label="Giá/thành viên (₫)"
               required
               htmlFor="price"
-              error={errors.pricePerMember ? 'Vui lòng nhập giá/thành viên.' : undefined}
+              error={errors.pricePerMember ? 'Vui lòng nhập giá/thành viên hợp lệ.' : undefined}
             >
               <Input
                 id="price"
                 type="number"
                 min={0}
                 placeholder="VD: 150000"
-                {...register('pricePerMember', { required: true, valueAsNumber: true })}
+                {...register('pricePerMember', {
+                  required: true,
+                  valueAsNumber: true,
+                  min: 0,
+                  validate: (v) => Number.isFinite(v) && v >= 0,
+                })}
               />
             </FormField>
             <FormField
               label="Tiền cọc (%)"
               htmlFor="package-deposit-percent"
               hint="Tính theo tổng giá gói khi khách đặt."
+              error={
+                errors.depositPercent ? 'Tiền cọc phải là số nguyên từ 1 đến 100%.' : undefined
+              }
             >
               <Input
                 id="package-deposit-percent"
@@ -343,6 +419,11 @@ const PackagesPage = () => {
               label="Giữ lịch chờ cọc (giờ)"
               htmlFor="package-hold-hours"
               hint="Tính từ lúc duyệt; hết hạn chưa đủ cọc sẽ tự hủy."
+              error={
+                errors.depositHoldHours
+                  ? 'Thời gian giữ lịch phải là số nguyên từ 1 đến 168 giờ.'
+                  : undefined
+              }
             >
               <Input
                 id="package-hold-hours"
@@ -381,13 +462,27 @@ const PackagesPage = () => {
                 )}
               />
             </FormField>
-            <FormField label="Ekip (số học sinh / 1 thợ)" htmlFor="studentsPerCrew">
+            <FormField
+              label="Ekip (số học sinh / 1 thợ)"
+              htmlFor="studentsPerCrew"
+              error={
+                errors.studentsPerCrew
+                  ? 'Số học sinh / 1 thợ phải là số nguyên từ 1 đến 1000.'
+                  : undefined
+              }
+            >
               <Input
                 id="studentsPerCrew"
                 type="number"
                 min={1}
+                max={1000}
+                step={1}
                 placeholder="Ví dụ: 20"
-                {...register('studentsPerCrew', { valueAsNumber: true })}
+                {...register('studentsPerCrew', {
+                  setValueAs: parseOptionalNumber,
+                  validate: (v) =>
+                    v === undefined || (Number.isSafeInteger(v) && v >= 1 && v <= 1000),
+                })}
               />
             </FormField>
             <FormField label="Trang phục" htmlFor="package-costumes">
@@ -424,13 +519,25 @@ const PackagesPage = () => {
                 )}
               />
             </FormField>
-            <FormField label="Trả file sau tối đa (ngày)" htmlFor="deliveryDays">
+            <FormField
+              label="Trả file sau tối đa (ngày)"
+              htmlFor="deliveryDays"
+              error={
+                errors.deliveryDays ? 'Số ngày trả file phải là số nguyên từ 0 đến 365.' : undefined
+              }
+            >
               <Input
                 id="deliveryDays"
                 type="number"
-                min={1}
+                min={0}
+                max={365}
+                step={1}
                 placeholder="VD: 7"
-                {...register('deliveryDays', { valueAsNumber: true })}
+                {...register('deliveryDays', {
+                  setValueAs: parseOptionalNumber,
+                  validate: (v) =>
+                    v === undefined || (Number.isSafeInteger(v) && v >= 0 && v <= 365),
+                })}
               />
             </FormField>
             <FormField label="Mô tả thêm" htmlFor="pkgDesc" className="sm:col-span-2">
@@ -441,6 +548,9 @@ const PackagesPage = () => {
                 {...register('description')}
               />
             </FormField>
+            <div className="sm:col-span-2">
+              <PrintGiftFields value={printGift} onChange={setPrintGift} disabled={isSubmitting} />
+            </div>
             <div className="sm:col-span-2">
               <Controller
                 name="isPopular"
@@ -475,7 +585,7 @@ const PackagesPage = () => {
         open={!!confirmId}
         onOpenChange={(o) => !o && setConfirmId(null)}
         title="Xác nhận xoá"
-        message="Bạn có chắc muốn xoá gói chụp này?"
+        message={`Bạn có chắc muốn xoá gói chụp "${confirmPackage?.name ?? ''}"?`}
         onConfirm={doDelete}
       />
     </div>

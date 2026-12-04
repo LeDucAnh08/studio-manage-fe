@@ -1,8 +1,16 @@
 import api from './api';
 import type { ApiResponse, Package } from '../types';
 
-// costumes is sent as string[] (IDs) when creating/updating
-type PackagePayload = Omit<Partial<Package>, 'costumes'> & { costumes?: string[] };
+// costumes is sent as string[] (IDs) when creating/updating; null clears optional fields on update.
+type PackagePayload = Omit<
+  Partial<Package>,
+  'costumes' | 'duration' | 'deliveryDays' | 'studentsPerCrew'
+> & {
+  costumes?: string[];
+  duration?: Package['duration'] | null;
+  deliveryDays?: number | null;
+  studentsPerCrew?: number | null;
+};
 
 export const packageService = {
   getAll: () => api.get<ApiResponse<Package[]>>('/packages').then((r) => r.data.data),

@@ -125,6 +125,7 @@ describe('Customer shared navigation', () => {
         'Chụp concept',
         'Chụp kỉ yếu',
         'Trang phục',
+        'In ảnh',
         'Bảng giá',
         'Đơn của tôi',
       ]);
@@ -205,6 +206,7 @@ describe('Customer shared navigation', () => {
       'Chụp concept',
       'Chụp kỉ yếu',
       'Trang phục',
+      'In ảnh',
       'Bảng giá',
       'Đơn của tôi',
       'Hồ sơ',

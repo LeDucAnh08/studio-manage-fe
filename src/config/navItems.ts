@@ -10,6 +10,7 @@ import {
   LayoutDashboard,
   MessageSquare,
   Package,
+  Printer,
   School,
   Settings,
   Shirt,
@@ -40,6 +41,8 @@ import RentalListPage from '../pages/RentalListPage';
 import ReportsPage from '../pages/ReportsPage';
 import SePayReceiptsPage from '../pages/SePayReceiptsPage';
 import PhotographersManagePage from '../pages/PhotographersManagePage';
+import AdminPrintCatalogPage from '../pages/AdminPrintCatalogPage';
+import AdminPrintOrdersPage from '../pages/AdminPrintOrdersPage';
 
 export type NavIcon = ComponentType<{ className?: string }>;
 
@@ -77,6 +80,30 @@ export const navItems: NavItem[] = [
     icon: Layers,
     allowedRoles: [0, 1] as UserRole[],
     component: ConceptManagePage,
+  },
+  {
+    to: '/settings/packages',
+    label: 'Quản lý gói kỷ yếu',
+    icon: Package,
+    iconClassName: 'text-orange-300',
+    allowedRoles: [0, 1] as UserRole[],
+    component: PackagesPage,
+  },
+  {
+    to: '/settings/print-catalog',
+    label: 'Sản phẩm in ảnh',
+    icon: Tags,
+    iconClassName: 'text-emerald-300',
+    allowedRoles: [0, 1] as UserRole[],
+    component: AdminPrintCatalogPage,
+  },
+  {
+    to: '/print-orders',
+    label: 'Đơn in ảnh',
+    icon: Printer,
+    iconClassName: 'text-sky-300',
+    allowedRoles: [0, 1, 7] as UserRole[],
+    component: AdminPrintOrdersPage,
   },
   ...(clientPortalEnabled
     ? [
@@ -254,14 +281,6 @@ export const adminItems: NavItem[] = [
         iconClassName: 'text-violet-300',
         allowedRoles: [0, 1],
         component: CategoriesPage,
-      },
-      {
-        to: '/packages',
-        label: 'Gói chụp',
-        icon: Package,
-        iconClassName: 'text-orange-300',
-        allowedRoles: [0, 1],
-        component: PackagesPage,
       },
     ],
   },

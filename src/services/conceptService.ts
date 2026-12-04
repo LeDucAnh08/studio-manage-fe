@@ -1,4 +1,5 @@
 import type { QueuedAlbum } from './backgroundJobService';
+import type { PrintGiftConfig } from '../types';
 import api from './api';
 
 export interface Concept {
@@ -21,6 +22,7 @@ export interface Concept {
   extraPhotoPrice?: number;
   costumeCount?: number;
   costumeTypes?: string[];
+  printGift?: PrintGiftConfig;
   version?: number;
 }
 export interface ConceptPackage {

@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useParams, useLocation } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, Send } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Printer, Send } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { printService, type AlbumPrintContext } from '@/services/printService';
 import { useCustomerAppearance } from '@/components/customer/CustomerAppearance';
 import {
   OrderButton as Button,
@@ -58,6 +59,7 @@ export default function BookingDeliveryPage() {
   const [photoSection, setPhotoSection] = useState<'selection' | 'delivery'>('delivery');
   const [hasDrive, setHasDrive] = useState<boolean | null>(null);
   const [uploadingPhotos, setUploadingPhotos] = useState(false);
+  const [printContext, setPrintContext] = useState<AlbumPrintContext | null>(null);
   const [deliveryPhotoIds, setDeliveryPhotoIds] = useState<string[]>([]);
   const [draft, setDraft] = useState({ note: '', version: 0 });
   const [rating, setRating] = useState(5),
@@ -135,6 +137,36 @@ export default function BookingDeliveryPage() {
     current?.booking.status === 'approved' &&
     current.workflow.lifecycle === 'delivered' &&
     version === latest;
+  const yearbookPaidInFull =
+    !!current?.workflow.payments &&
+    current.workflow.payments.netReceived >= (current.workflow.quote?.total || 0) &&
+    (current.workflow.quote?.total || 0) > 0;
+  const yearbookPrintReady =
+    !!customer &&
+    !!user?.roles.includes(6) &&
+    !!current &&
+    latest > 0 &&
+    yearbookPaidInFull &&
+    ['accepted', 'completed'].includes(current.workflow.lifecycle);
+
+  useEffect(() => {
+    if (!yearbookPrintReady || !id) {
+      setPrintContext(null);
+      return;
+    }
+    let active = true;
+    void printService
+      .getAlbumContext('yearbook', id)
+      .then((ctx) => {
+        if (active) setPrintContext(ctx);
+      })
+      .catch(() => {
+        if (active) setPrintContext(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [yearbookPrintReady, id, latest, current?.workflow.lifecycle]);
   const staleDraft = !!draft.note && draft.version !== latest;
   const action = async (type: BookingWorkflowAction, data: Record<string, unknown>) => {
     if (!current || inFlight.current) return;
@@ -246,6 +278,20 @@ export default function BookingDeliveryPage() {
                     ))}
                 </OrderSelect>
               </label>
+            )}
+            {yearbookPrintReady && (!printContext || printContext.eligible) && (
+              <div className="flex items-center gap-2">
+                <Button asChild>
+                  <Link to={`/account/print/from-album/yearbook/${id}`}>
+                    <Printer size={16} aria-hidden="true" /> Chọn ảnh để in
+                    {printContext?.entitlement &&
+                    printContext.entitlement.totalQuantity - printContext.entitlement.usedQuantity >
+                      0
+                      ? ` (còn ${printContext.entitlement.totalQuantity - printContext.entitlement.usedQuantity} ảnh tặng)`
+                      : ''}
+                  </Link>
+                </Button>
+              </div>
             )}
           </header>
           <div

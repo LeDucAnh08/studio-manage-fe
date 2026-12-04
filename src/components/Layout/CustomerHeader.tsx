@@ -25,6 +25,7 @@ const clientLinks = [
   { to: '/concept-booking', label: 'Chụp concept' },
   { to: '/account/bookings/new', label: 'Chụp kỉ yếu' },
   { to: '/costumes', label: 'Trang phục' },
+  { to: '/account/print/new', label: 'In ảnh' },
   { to: '/pricing', label: 'Bảng giá' },
   { to: '/account/orders', label: 'Đơn của tôi' },
 ];
@@ -56,7 +57,8 @@ export default function CustomerHeader({ source = 'portfolio' }: { source?: stri
           item.to === '/account/orders' &&
           ((pathname.startsWith('/account/bookings/') && pathname !== '/account/bookings/new') ||
             pathname.startsWith('/account/rentals/') ||
-            pathname.startsWith('/account/concept-orders/')))
+            pathname.startsWith('/account/concept-orders/') ||
+            (pathname.startsWith('/account/print/') && pathname !== '/account/print/new')))
           ? 'page'
           : undefined
       }

@@ -17,9 +17,11 @@ import {
   ChevronRight,
   Download,
   MessageSquare,
+  Printer,
   Send,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { printService, type AlbumPrintContext } from '@/services/printService';
 import { useCustomerAppearance } from '@/components/customer/CustomerAppearance';
 import {
   OrderButton as Button,
@@ -573,6 +575,7 @@ export default function ConceptDeliveryPage() {
   const [photoSection, setPhotoSection] = useState<'selection' | 'delivery'>('delivery');
   const [selectedVersion, setSelectedVersion] = useState(0);
   const [generalFeedback, setGeneralFeedback] = useState('');
+  const [printContext, setPrintContext] = useState<AlbumPrintContext | null>(null);
   const retry = useRef<{ signature: string; key: string } | null>(null);
 
   const load = useCallback(async () => {
@@ -671,6 +674,36 @@ export default function ConceptDeliveryPage() {
     !!album &&
     ['delivered', 'completed'].includes(album.status) &&
     version === latest;
+  const conceptPaidInFull =
+    !!order?.paymentRequests.some((p) => p.kind === 'balance' && p.status === 'paid') &&
+    !order?.paymentRequests.some((p) => p.status === 'pending');
+  const conceptPrintReady =
+    !!customer &&
+    !!order?.isOwner &&
+    !!album &&
+    album.status === 'completed' &&
+    ['shot', 'completed'].includes(order.status) &&
+    conceptPaidInFull &&
+    latest > 0;
+
+  useEffect(() => {
+    if (!conceptPrintReady || !id) {
+      setPrintContext(null);
+      return;
+    }
+    let active = true;
+    void printService
+      .getAlbumContext('concept', id)
+      .then((ctx) => {
+        if (active) setPrintContext(ctx);
+      })
+      .catch(() => {
+        if (active) setPrintContext(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [conceptPrintReady, id, latest, album?.status]);
 
   const labelForPhoto = (photoId?: string) => {
     if (!photoId || photoId === 'general') return 'Phản hồi chung về bộ ảnh';
@@ -752,6 +785,20 @@ export default function ConceptDeliveryPage() {
                   ))}
                 </OrderSelect>
               </label>
+            )}
+            {conceptPrintReady && (!printContext || printContext.eligible) && (
+              <div className="flex items-center gap-2">
+                <Button asChild>
+                  <Link to={`/account/print/from-album/concept/${id}`}>
+                    <Printer size={16} aria-hidden="true" /> Chọn ảnh để in
+                    {printContext?.entitlement &&
+                    printContext.entitlement.totalQuantity - printContext.entitlement.usedQuantity >
+                      0
+                      ? ` (còn ${printContext.entitlement.totalQuantity - printContext.entitlement.usedQuantity} ảnh tặng)`
+                      : ''}
+                  </Link>
+                </Button>
+              </div>
             )}
           </header>
           <div
