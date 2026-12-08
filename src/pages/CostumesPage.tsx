@@ -33,6 +33,7 @@ interface CostumeFormValues {
   itemKind: 'clothing' | 'accessory';
   isRentalItem: boolean;
   rentalDailyPrice: number | null;
+  compensationPrice: number | null;
   inventory: CostumeInventory[];
 }
 
@@ -135,6 +136,7 @@ const CostumesPage = () => {
       itemKind: 'clothing',
       isRentalItem: false,
       rentalDailyPrice: null,
+      compensationPrice: null,
       inventory: [],
     });
     setModalOpen(true);
@@ -151,6 +153,7 @@ const CostumesPage = () => {
       itemKind: costume.itemKind ?? 'clothing',
       isRentalItem: costume.isRentalItem ?? false,
       rentalDailyPrice: costume.rentalDailyPrice ?? null,
+      compensationPrice: costume.compensationPrice ?? null,
       inventory: costume.inventory ?? [],
     });
     setModalOpen(true);
@@ -164,6 +167,10 @@ const CostumesPage = () => {
         data.rentalDailyPrice === undefined
           ? (editing?.rentalDailyPrice ?? null)
           : data.rentalDailyPrice,
+      compensationPrice:
+        data.compensationPrice === undefined
+          ? (editing?.compensationPrice ?? null)
+          : data.compensationPrice,
     };
     try {
       if (editing) {
@@ -244,6 +251,18 @@ const CostumesPage = () => {
                 : 'Chưa có giá/ngày'
               : '—'}
           </p>
+        </div>
+      ),
+    },
+    {
+      key: 'compensation',
+      header: 'Giá trang phục',
+      render: (c) => (
+        <div className="min-w-28 space-y-0.5">
+          <p className="text-sm font-medium tabular-nums">
+            {c.compensationPrice != null ? formatVnd(c.compensationPrice) : 'Chưa đặt'}
+          </p>
+          <p className="text-xs text-muted-foreground">Mức đền bù khi mất</p>
         </div>
       ),
     },
@@ -464,6 +483,28 @@ const CostumesPage = () => {
                       </SelectContent>
                     </Select>
                   )}
+                />
+              </FormField>
+              <FormField
+                label="Giá trang phục / đền bù mất (đồng)"
+                htmlFor="compensationPrice"
+                hint="Mức giá tham chiếu để khách đền bù nếu làm mất trang phục."
+                error={errors.compensationPrice?.message}
+                className="sm:col-span-2"
+              >
+                <Input
+                  id="compensationPrice"
+                  type="number"
+                  min="0"
+                  step="1000"
+                  placeholder="VD: 500000"
+                  {...register('compensationPrice', {
+                    setValueAs: (value) => (value === '' || value === null ? null : Number(value)),
+                    validate: (value) =>
+                      value === null ||
+                      (Number.isSafeInteger(value) && value >= 0) ||
+                      'Nhập giá trang phục là số nguyên không âm hoặc để trống.',
+                  })}
                 />
               </FormField>
               <FormField label="Mô tả" htmlFor="description" className="sm:col-span-2">

@@ -20,6 +20,81 @@ export interface User {
   createdAt?: string;
 }
 
+export type ClassPipelineStage =
+  | 'not_started'
+  | 'contacting'
+  | 'contacted'
+  | 'deposited'
+  | 'not_shot'
+  | 'shot'
+  | 'printing_pending'
+  | 'completed'
+  | 'lost'
+  | 'deposit_cancelled';
+
+export interface ClassActivityEntry {
+  _id: string;
+  type: 'created' | 'stage_change' | 'note' | 'folder_created' | 'contract_created' | 'updated';
+  fromStage?: ClassPipelineStage;
+  toStage?: ClassPipelineStage;
+  note?: string;
+  actorId?: string;
+  actorName: string;
+  at: string;
+}
+
+export interface ContractExtraService {
+  name: string;
+  quantity: number;
+  unitPrice: number;
+  total: number;
+  note?: string;
+}
+
+export interface ClassContractData {
+  contractNumber: string;
+  signedDate: string;
+  packageId?: string;
+  packageName: string;
+  pricePerMember: number;
+  shootDate?: string | null;
+  location?: string;
+  total: number;
+  totalMale: number;
+  totalFemale: number;
+  studentsPerCrew?: number | null;
+  recommendedPhotographers: number;
+  photographerCount: number;
+  videographerCount: number;
+  durationLabel: string;
+  editingScopeLabel: string;
+  deliveryDays?: number | null;
+  costumeSummary?: string[];
+  printGiftSummary?: string;
+  extraServices: ContractExtraService[];
+  extraServicesTotal: number;
+  packageSubtotal: number;
+  totalAmount: number;
+  totalAmountInWords: string;
+  depositAmount: number;
+  depositDate?: string | null;
+  remainingAmount: number;
+  depositMethodText: string;
+  partyB: {
+    companyName: string;
+    address: string;
+    representative: string;
+    role: string;
+    cccd: string;
+    phone: string;
+    bankAccountName: string;
+    bankAccountNumber: string;
+    bankName: string;
+  };
+  createdAt: string;
+  createdByName: string;
+}
+
 export interface Customer {
   _id: string;
   className: string;
@@ -31,7 +106,22 @@ export interface Customer {
   totalMale?: number;
   totalFemale?: number;
   notes?: string;
+  pipelineStage?: ClassPipelineStage;
+  customerSource?: string;
+  assignedSale?: { _id: string; name?: string; username: string } | null;
+  createdBy?: string;
+  createdByUser?: { _id: string; name?: string; username: string } | null;
+  expectedShootDate?: string | null;
+  depositAmount?: number;
+  depositDate?: string | null;
+  driveFolderId?: string;
+  driveFolderUrl?: string;
+  contractUrl?: string;
+  contractData?: ClassContractData | null;
+  feedbackUrl?: string;
+  activityLogs?: ClassActivityEntry[];
   createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface CostumeType {
@@ -53,6 +143,7 @@ export interface Costume {
   rentalPrice?: number;
   rentalDailyPrice?: number | null;
   rentalSecurityDeposit?: number | null;
+  compensationPrice?: number | null;
   inventory?: CostumeInventory[];
   createdAt?: string;
 }
@@ -75,6 +166,7 @@ export interface RentalCatalogItem {
   rentalPrice: number;
   rentalDailyPrice?: number | null;
   rentalSecurityDeposit?: number | null;
+  compensationPrice?: number | null;
   availableBySize?: Record<string, number>;
   rentalDays?: number;
   sizes: string[];

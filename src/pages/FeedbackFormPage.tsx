@@ -9,7 +9,7 @@ import {
   Phone,
   School,
 } from 'lucide-react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { validatePhone, normalizePhone, validateText } from '@/utils/customerValidation';
 import { useForm } from 'react-hook-form';
 import axios from 'axios';
@@ -27,6 +27,14 @@ import { CustomerSurface } from '@/components/customer/CustomerSurface';
 import '../styles/customer-forms.css';
 
 const api = axios.create({ baseURL: import.meta.env.VITE_API_URL || '/api' });
+api.interceptors?.request?.use?.((config) => {
+  const token = localStorage.getItem('token');
+  if (token) {
+    config.headers = config.headers || {};
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
 
 interface ClassInfo {
   _id: string;
@@ -49,11 +57,13 @@ type Status = 'idle' | 'loading' | 'success' | 'error';
 
 const FeedbackFormPage = () => {
   const { customer: paramCustomerId } = useParams<{ customer: string }>();
+  const location = useLocation();
   const [fixedClass, setFixedClass] = useState<ClassInfo | null>(null);
   const [searchParams] = useSearchParams();
   const access = searchParams.get('access') ?? '';
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const [authRequired, setAuthRequired] = useState(false);
   const [submitStatus, setSubmitStatus] = useState<Status>('idle');
   const [submitError, setSubmitError] = useState('');
   const submitBarRef = useRef<HTMLDivElement>(null);
@@ -98,8 +108,12 @@ const FeedbackFormPage = () => {
             setValue('customer', data.data._id);
           }
         }
-      } catch {
-        if (!cancelled) setLoadError(true);
+      } catch (err) {
+        if (!cancelled) {
+          const status = (err as { response?: { status?: number } })?.response?.status;
+          setAuthRequired(status === 401);
+          setLoadError(true);
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -177,12 +191,24 @@ const FeedbackFormPage = () => {
   }
 
   if (loadError) {
+    const returnTo = encodeURIComponent(`${location.pathname}${location.search}`);
     return (
       <div className="customer-standalone-form">
         <CustomerSurface className="customer-form-state customer-form-error" role="alert">
           <AlertCircle className="customer-form-state__icon" aria-hidden="true" />
-          <h1 className="customer-page-title">Không tìm thấy thông tin</h1>
-          <p className="customer-form-copy">Link có thể không còn hợp lệ</p>
+          <h1 className="customer-page-title">
+            {authRequired ? 'Vui lòng đăng nhập để mở form feedback' : 'Không tìm thấy thông tin'}
+          </h1>
+          <p className="customer-form-copy">
+            {authRequired
+              ? 'Phiên đăng nhập đã hết hạn hoặc bạn chưa đăng nhập.'
+              : 'Link có thể không còn hợp lệ'}
+          </p>
+          {authRequired && (
+            <Link to={`/login?returnTo=${returnTo}`} className="mt-4 inline-block underline">
+              Đăng nhập ngay
+            </Link>
+          )}
         </CustomerSurface>
       </div>
     );

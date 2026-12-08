@@ -1088,16 +1088,26 @@ export default function RentalDetailPage() {
           </h2>
           <p>Đã nhận trả ngày {date(order.returnedAt)}.</p>
           <ul>
-            {order.returns.map((row) => (
-              <li key={`${row.costumeId}:${row.size}`}>
-                {
-                  quote?.lines.find(
-                    (line) => line.costumeId === row.costumeId && line.size === row.size,
-                  )?.name
-                }{' '}
-                · {row.size}: tốt {row.good}, hỏng {row.damaged}, mất {row.lost}
-              </li>
-            ))}
+            {order.returns.map((row) => {
+              const matchedLine = quote?.lines.find(
+                (line) => line.costumeId === row.costumeId && line.size === row.size,
+              );
+              return (
+                <li key={`${row.costumeId}:${row.size}`}>
+                  {matchedLine?.name} · {row.size}: tốt {row.good}, hỏng {row.damaged}, mất{' '}
+                  {row.lost}
+                  {row.lost > 0 &&
+                    matchedLine?.compensationPrice != null &&
+                    matchedLine.compensationPrice > 0 && (
+                      <span className="text-muted-foreground">
+                        {' '}
+                        (đền bù tham khảo: {money(matchedLine.compensationPrice)}/món · tổng{' '}
+                        {money(matchedLine.compensationPrice * row.lost)})
+                      </span>
+                    )}
+                </li>
+              );
+            })}
           </ul>
           {order.returns.some((row) => row.damaged || row.lost) && admin && (
             <p
@@ -1224,14 +1234,60 @@ export default function RentalDetailPage() {
               </Button>
             </div>
           ))}
-          <Button
-            type="button"
-            variant="outline"
-            disabled={charges.length >= 30}
-            onClick={() => setCharges((current) => [...current, { label: '', amount: '' }])}
-          >
-            Thêm phụ phí
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={charges.length >= 30}
+              onClick={() => setCharges((current) => [...current, { label: '', amount: '' }])}
+            >
+              Thêm phụ phí
+            </Button>
+            {order.returns.some((row) => {
+              const matched = quote?.lines.find(
+                (line) => line.costumeId === row.costumeId && line.size === row.size,
+              );
+              return (
+                row.lost > 0 && matched?.compensationPrice != null && matched.compensationPrice > 0
+              );
+            }) && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={charges.length >= 30}
+                onClick={() => {
+                  const lostCharges = order.returns
+                    .map((row) => {
+                      const matched = quote?.lines.find(
+                        (line) => line.costumeId === row.costumeId && line.size === row.size,
+                      );
+                      if (
+                        row.lost <= 0 ||
+                        matched?.compensationPrice == null ||
+                        matched.compensationPrice <= 0
+                      ) {
+                        return null;
+                      }
+                      return {
+                        label: `Bù mất: ${matched.name} (${row.size}) × ${row.lost}`,
+                        amount: String(matched.compensationPrice * row.lost),
+                      };
+                    })
+                    .filter((item): item is { label: string; amount: string } => Boolean(item));
+                  setCharges((current) => {
+                    const existing = new Set(current.map((c) => c.label));
+                    const next = [
+                      ...current,
+                      ...lostCharges.filter((item) => !existing.has(item.label)),
+                    ];
+                    return next.slice(0, 30);
+                  });
+                }}
+              >
+                Áp dụng tiền đền mất theo giá trang phục
+              </Button>
+            )}
+          </div>
           <Field label="Ghi chú đối soát">
             <Textarea
               required

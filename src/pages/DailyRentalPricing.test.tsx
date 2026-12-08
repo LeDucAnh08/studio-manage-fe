@@ -899,4 +899,31 @@ describe('staff costume inventory', () => {
       ),
     );
   });
+
+  it('saves compensationPrice for lost costumes and displays it in table', async () => {
+    mocks.costumes.mockResolvedValue([
+      {
+        ...item,
+        gender: 'unisex',
+        itemKind: 'clothing',
+        isRentalItem: false,
+        compensationPrice: 650000,
+        inventory: [],
+      },
+    ]);
+    mocks.updateCostume.mockResolvedValue({});
+    render(<CostumesPage />);
+    expect(await screen.findByText('650.000 đ')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: `Sửa mặt hàng ${item.name}` }));
+    fireEvent.change(screen.getByLabelText('Giá trang phục / đền bù mất (đồng)'), {
+      target: { value: '700000' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
+    await waitFor(() =>
+      expect(mocks.updateCostume).toHaveBeenCalledWith(
+        item._id,
+        expect.objectContaining({ compensationPrice: 700000 }),
+      ),
+    );
+  });
 });

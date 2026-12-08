@@ -21,6 +21,7 @@ export interface RentalLine {
   size: string;
   quantity: number;
   unitPrice?: number;
+  compensationPrice?: number | null;
 }
 export interface RentalQuote {
   version: number;
