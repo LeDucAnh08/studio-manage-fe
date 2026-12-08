@@ -147,6 +147,32 @@ describe('Class CRM Kanban & Contract workflow', () => {
 
     expect(await screen.findByRole('button', { name: /Không chốt/i })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Lớp huỷ cọc/i })).not.toBeInTheDocument();
+
+    vi.mocked(customerService.updateStage!).mockResolvedValueOnce({
+      ...contactedClass,
+      pipelineStage: 'not_shot',
+      depositAmount: 500000,
+      selectedPackage: { _id: 'pkg-vip1', name: 'Vip 1', pricePerMember: 539000 },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Chuyển sang: Đã cọc/i }));
+    const pkgSelect = (await screen.findByLabelText(/Gói kỷ yếu \*/i)) as HTMLSelectElement;
+    expect(pkgSelect.value).toBe('pkg-vip1');
+    fireEvent.click(screen.getByLabelText(/Tạo lịch chụp luôn/i));
+    expect(screen.getByLabelText(/Gói kỷ yếu \*/i)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Ghi chú/i), {
+      target: { value: 'Đã nhận cọc gói Vip 1' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Xác nhận$/i }));
+    await waitFor(() =>
+      expect(customerService.updateStage).toHaveBeenCalledWith(
+        'cls-1',
+        expect.objectContaining({
+          stage: 'deposited',
+          packageId: 'pkg-vip1',
+          createSchedule: false,
+        }),
+      ),
+    );
     unmount();
 
     const notShotClass: Customer = {

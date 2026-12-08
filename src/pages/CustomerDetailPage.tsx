@@ -364,7 +364,13 @@ const CustomerDetailPage = () => {
         : new Date().toISOString().slice(0, 10),
     );
     setCreateSchedOnDeposit(schedules.length === 0);
-    setSchedPackageId(packages[0]?._id || '');
+    setSchedPackageId(
+      customer.selectedPackage?._id ||
+        customer.contractData?.packageId ||
+        schedules[0]?.package?._id ||
+        packages[0]?._id ||
+        '',
+    );
     setSchedDate(
       customer.expectedShootDate
         ? customer.expectedShootDate.slice(0, 10)
@@ -379,6 +385,10 @@ const CustomerDetailPage = () => {
   const submitStageChange = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!customerService.updateStage) return;
+    if (stageModal.targetStage === 'deposited' && packages.length > 0 && !schedPackageId) {
+      toast.error('Vui lòng chọn gói kỷ yếu cho lớp.');
+      return;
+    }
     setBusy(true);
     try {
       const updated = await customerService.updateStage(customer._id, {
@@ -390,6 +400,7 @@ const CustomerDetailPage = () => {
           ? {
               depositAmount: Number(depositAmount || 0),
               depositDate,
+              packageId: schedPackageId || undefined,
               createSchedule: createSchedOnDeposit && schedules.length === 0,
               schedule:
                 createSchedOnDeposit && schedules.length === 0
@@ -482,8 +493,11 @@ const CustomerDetailPage = () => {
     const existing = customer.contractData;
     const latestSchedule = schedules[0];
     const pkgMatch =
-      packages.find((p) => p._id === (existing?.packageId || latestSchedule?.package?._id)) ||
-      packages[0];
+      packages.find(
+        (p) =>
+          p._id ===
+          (existing?.packageId || customer.selectedPackage?._id || latestSchedule?.package?._id),
+      ) || packages[0];
     const total = existing?.total ?? (customer.total || 0);
     const ratio = pkgMatch?.studentsPerCrew || 15;
     const rec = Math.max(1, Math.ceil((total || 1) / Math.max(1, ratio)));
@@ -905,6 +919,18 @@ const CustomerDetailPage = () => {
                         : 'Chưa cọc'}
                     </span>
                   </div>
+                  <div>
+                    <span className="block text-xs text-muted-foreground">Gói kỷ yếu</span>
+                    <span className="font-medium">
+                      {customer.selectedPackage?.name
+                        ? `${customer.selectedPackage.name}${
+                            customer.selectedPackage.pricePerMember
+                              ? ` (${money(customer.selectedPackage.pricePerMember)}/HS)`
+                              : ''
+                          }`
+                        : customer.contractData?.packageName || 'Chưa chọn'}
+                    </span>
+                  </div>
                 </div>
                 {customer.notes && (
                   <p className="mt-4 border-t pt-3 text-sm text-muted-foreground">
@@ -1286,6 +1312,33 @@ const CustomerDetailPage = () => {
                 </FormField>
               </div>
 
+              <FormField label="Gói kỷ yếu *" htmlFor="st-pkg">
+                <select
+                  id="st-pkg"
+                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
+                  value={schedPackageId}
+                  onChange={(e) => setSchedPackageId(e.target.value)}
+                >
+                  <option value="">-- Chọn gói kỷ yếu --</option>
+                  {packages.map((p) => (
+                    <option key={p._id} value={p._id}>
+                      {p.name} ({money(p.pricePerMember)}/HS)
+                    </option>
+                  ))}
+                </select>
+                {(() => {
+                  const chosen = packages.find((p) => p._id === schedPackageId);
+                  if (!chosen) return null;
+                  const est = (customer.total || 0) * (chosen.pricePerMember || 0);
+                  return (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Đơn giá {money(chosen.pricePerMember)}/HS · Dự kiến tổng gói ({customer.total}{' '}
+                      HS): <strong>{money(est)}</strong>
+                    </p>
+                  );
+                })()}
+              </FormField>
+
               {schedules.length === 0 && (
                 <div className="space-y-3 border-t pt-3">
                   <label className="flex items-start gap-2 cursor-pointer text-sm">
@@ -1305,21 +1358,6 @@ const CustomerDetailPage = () => {
 
                   {createSchedOnDeposit && (
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <FormField label="Gói chụp *" htmlFor="st-pkg">
-                        <select
-                          id="st-pkg"
-                          className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm"
-                          value={schedPackageId}
-                          onChange={(e) => setSchedPackageId(e.target.value)}
-                        >
-                          <option value="">-- Chọn gói chụp --</option>
-                          {packages.map((p) => (
-                            <option key={p._id} value={p._id}>
-                              {p.name} ({money(p.pricePerMember)}/HS)
-                            </option>
-                          ))}
-                        </select>
-                      </FormField>
                       <FormField label="Ngày chụp *" htmlFor="st-sdate">
                         <DatePicker
                           id="st-sdate"

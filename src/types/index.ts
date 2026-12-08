@@ -114,6 +114,7 @@ export interface Customer {
   expectedShootDate?: string | null;
   depositAmount?: number;
   depositDate?: string | null;
+  selectedPackage?: { _id: string; name: string; pricePerMember?: number } | null;
   driveFolderId?: string;
   driveFolderUrl?: string;
   contractUrl?: string;
