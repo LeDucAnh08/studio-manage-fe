@@ -13,14 +13,16 @@ import {
 } from '@/components/ui';
 import type { Column } from '@/components/ui';
 
-type StatusFilter = 'all' | 'active' | 'inactive';
+type StatusFilter = 'all' | 'pending_review' | 'active' | 'inactive';
 
 const PhotographersManagePage = () => {
   const [params, setParams] = useSearchParams();
   const appliedSearch = params.get('search') || '';
   const statusParam = params.get('status');
   const statusFilter: StatusFilter =
-    statusParam === 'active' || statusParam === 'inactive' ? statusParam : 'all';
+    statusParam === 'pending_review' || statusParam === 'active' || statusParam === 'inactive'
+      ? statusParam
+      : 'all';
 
   const [search, setSearch] = useState(appliedSearch);
   const [photographers, setPhotographers] = useState<PhotographerManageItem[]>([]);
@@ -60,6 +62,7 @@ const PhotographersManagePage = () => {
   const filtered = useMemo(() => {
     const q = appliedSearch.trim().toLowerCase();
     return photographers.filter((item) => {
+      if (statusFilter === 'pending_review' && !item.portfolioPendingReview) return false;
       if (statusFilter === 'active' && !item.isActive) return false;
       if (statusFilter === 'inactive' && item.isActive) return false;
       if (!q) return true;
@@ -111,16 +114,28 @@ const PhotographersManagePage = () => {
       key: 'status',
       header: 'Trạng thái',
       render: (row) => (
-        <Badge
-          variant="outline"
-          className={
-            row.isActive
-              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-              : 'border-slate-500/30 bg-slate-500/10 text-muted-foreground'
-          }
-        >
-          {row.isActive ? 'Đang hoạt động' : 'Tạm khóa'}
-        </Badge>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge
+            variant="outline"
+            className={
+              row.isActive
+                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                : 'border-slate-500/30 bg-slate-500/10 text-muted-foreground'
+            }
+          >
+            {row.isActive ? 'Đang hoạt động' : 'Tạm khóa'}
+          </Badge>
+          {row.portfolioPendingReview && (
+            <Link to={`/staff/photographers/${row._id}`} state={detailState}>
+              <Badge
+                variant="outline"
+                className="border-amber-500/40 bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-300"
+              >
+                Cần duyệt
+              </Badge>
+            </Link>
+          )}
+        </div>
       ),
     },
     {
@@ -161,6 +176,10 @@ const PhotographersManagePage = () => {
           onChange={(value) => updateParam('status', value === 'all' ? '' : value)}
           items={[
             { value: 'all', label: `Tất cả (${photographers.length})` },
+            {
+              value: 'pending_review',
+              label: `Cần duyệt (${photographers.filter((p) => p.portfolioPendingReview).length})`,
+            },
             {
               value: 'active',
               label: `Đang hoạt động (${photographers.filter((p) => p.isActive).length})`,

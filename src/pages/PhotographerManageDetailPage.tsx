@@ -8,6 +8,7 @@ import { formatDate } from '../utils/format';
 import { vietnamCalendarDate } from '../utils/vietnamCalendarDate';
 import { SCHEDULE_STATUS_COLOR, SCHEDULE_STATUS_LABEL } from '../utils/scheduleConstants';
 import PhotographerCalendarView from '../components/PhotographerCalendarView';
+import PhotographerConceptAssignment from '../components/PhotographerConceptAssignment';
 import PortfolioReview from '../components/PortfolioReview';
 import {
   Badge,
@@ -303,6 +304,8 @@ const PhotographerManageDetailPage = () => {
           </div>
         </CardContent>
       </Card>
+
+      <PhotographerConceptAssignment photographer={photographer._id} />
 
       <PortfolioReview photographer={photographer._id} />
 

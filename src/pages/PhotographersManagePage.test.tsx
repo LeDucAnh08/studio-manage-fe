@@ -34,6 +34,7 @@ const samplePhotographers = [
     email: 'duc@yume.test',
     roles: [3 as const],
     isActive: true,
+    portfolioPendingReview: true,
     scheduleStats: { total: 4, upcoming: 2, completed: 2 },
   },
   {
@@ -43,6 +44,7 @@ const samplePhotographers = [
     email: 'bao@yume.test',
     roles: [3 as const],
     isActive: false,
+    portfolioPendingReview: false,
     scheduleStats: { total: 1, upcoming: 0, completed: 1 },
   },
 ];
@@ -119,6 +121,14 @@ describe('admin photographer management', () => {
 
     const link = await screen.findByRole('link', { name: 'Lê Minh Đức' });
     expect(screen.getByRole('link', { name: 'Nguyễn Gia Bảo' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Cần duyệt' })).toHaveAttribute(
+      'href',
+      '/staff/photographers/photo-1',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Cần duyệt \(1\)/ }));
+    expect(screen.getByRole('link', { name: 'Lê Minh Đức' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Nguyễn Gia Bảo' })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Đang hoạt động/ }));
     expect(screen.queryByRole('link', { name: 'Nguyễn Gia Bảo' })).not.toBeInTheDocument();

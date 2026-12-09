@@ -2,6 +2,7 @@ import api from './api';
 import type { ApiResponse, User } from '../types';
 
 export interface PhotographerManageItem extends User {
+  portfolioPendingReview?: boolean;
   scheduleStats: {
     total: number;
     upcoming: number;

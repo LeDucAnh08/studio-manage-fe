@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PhotographerPortfolioPage from './PhotographerPortfolioPage';
@@ -154,5 +154,55 @@ describe('personal portfolio editing', () => {
     });
     expect(screen.getByRole('alert')).toHaveTextContent('Chỉ nhận JPG, PNG, WebP');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Công khai' })).toBeEnabled());
+  });
+  it('allows a new photographer to submit for admin approval with only an avatar photo', async () => {
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => 'blob:avatar-preview');
+    URL.revokeObjectURL = vi.fn();
+    try {
+      vi.mocked(photographerPortfolioService.get).mockResolvedValue({
+        photographer: 'photo-new',
+        name: 'Thợ Mới',
+        revision: 0,
+        published: false,
+        hasDraft: false,
+        reviewStatus: 'draft',
+        concepts: [],
+        content: {
+          bio: '',
+          title: '',
+          tagline: '',
+          portraitUrl: '',
+          coverUrl: '',
+          portfolio: [],
+        },
+      });
+      const { container } = open();
+      await screen.findByText(/Chỉ cần tải lên/i);
+      const submitBtn = screen.getByRole('button', { name: 'Gửi quản trị viên duyệt' });
+      fireEvent.click(submitBtn);
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Vui lòng tải lên ảnh đại diện trước khi gửi duyệt.',
+      );
+      expect(photographerPortfolioService.save).not.toHaveBeenCalled();
+
+      const avatarInput = container.querySelector('input[type=file]')!;
+      const avatarFile = new File(['avatar-bytes'], 'avatar.png', { type: 'image/png' });
+      fireEvent.change(avatarInput, { target: { files: [avatarFile] } });
+      fireEvent.click(submitBtn);
+      await waitFor(() =>
+        expect(photographerPortfolioService.save).toHaveBeenCalledWith(
+          expect.objectContaining({ photographer: 'photo-new' }),
+          expect.objectContaining({ portraitUrl: 'blob:avatar-preview', bio: '', portfolio: [] }),
+          { 'blob:avatar-preview': avatarFile },
+          true,
+        ),
+      );
+    } finally {
+      cleanup();
+      URL.createObjectURL = originalCreateObjectURL;
+      URL.revokeObjectURL = originalRevokeObjectURL;
+    }
   });
 });

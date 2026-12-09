@@ -141,6 +141,10 @@ export default function PhotographerPortfolioPage() {
   };
   const save = async (publish: boolean) => {
     if (!state || !content || busy) return;
+    if (publish && !content.portraitUrl?.trim()) {
+      setError('Vui lòng tải lên ảnh đại diện trước khi gửi duyệt.');
+      return;
+    }
     setBusy(true);
     setError('');
     setMessage('');
@@ -351,7 +355,43 @@ export default function PhotographerPortfolioPage() {
           <fieldset disabled={busy} className="pp-form-fields">
             {tab === 'intro' && (
               <>
-                <h2>Ảnh bìa portfolio</h2>
+                {!state.published && (
+                  <p className="pp-hint" role="note">
+                    Chỉ cần tải lên <strong>Ảnh đại diện</strong> là bạn có thể nhấn{' '}
+                    <strong>{state.reviewStatus ? 'Gửi quản trị viên duyệt' : 'Công khai'}</strong>.
+                    Ảnh bìa, thông tin giới thiệu, cách làm việc và ảnh concept đều có thể bổ sung
+                    sau.
+                  </p>
+                )}
+                <div className="pp-identity">
+                  <div className="pp-avatar">
+                    {content.portraitUrl ? (
+                      <PortfolioImage
+                        src={content.portraitUrl}
+                        alt={`Chân dung ${state.name}`}
+                        width={120}
+                        height={120}
+                        privateMedia
+                      />
+                    ) : (
+                      <Camera size={28} />
+                    )}
+                  </div>
+                  <div>
+                    <p>Ảnh đại diện *</p>
+                    {upload('portraitUrl', content.portraitUrl ? 'Thay ảnh' : 'Tải ảnh đại diện')}
+                    {content.portraitUrl && (
+                      <button className="pp-text-button" onClick={() => change('portraitUrl', '')}>
+                        Bỏ ảnh
+                      </button>
+                    )}
+                  </div>
+                  <div className="pp-account">
+                    <span>Tên hiển thị (không thể chỉnh sửa)</span>
+                    <strong>{state.name}</strong>
+                  </div>
+                </div>
+                <h2>Ảnh bìa portfolio (tùy chọn)</h2>
                 <div className="pp-cover">
                   {content.coverUrl ? (
                     <PortfolioImage
@@ -374,34 +414,6 @@ export default function PhotographerPortfolioPage() {
                     Bỏ ảnh bìa
                   </button>
                 )}
-                <div className="pp-identity">
-                  <div className="pp-avatar">
-                    {content.portraitUrl ? (
-                      <PortfolioImage
-                        src={content.portraitUrl}
-                        alt={`Chân dung ${state.name}`}
-                        width={120}
-                        height={120}
-                        privateMedia
-                      />
-                    ) : (
-                      <Camera size={28} />
-                    )}
-                  </div>
-                  <div>
-                    <p>Ảnh đại diện</p>
-                    {upload('portraitUrl', 'Thay ảnh')}
-                    {content.portraitUrl && (
-                      <button className="pp-text-button" onClick={() => change('portraitUrl', '')}>
-                        Bỏ ảnh
-                      </button>
-                    )}
-                  </div>
-                  <div className="pp-account">
-                    <span>Tên hiển thị (không thể chỉnh sửa)</span>
-                    <strong>{state.name}</strong>
-                  </div>
-                </div>
                 <div className="pp-fields">
                   {field('title')}
                   {field('tagline')}
