@@ -30,8 +30,17 @@ let records: Concept[];
 const catalog = () => ({ concepts: structuredClone(records) }) as ManagedCatalog;
 const tab = (name: string) =>
   fireEvent.mouseDown(screen.getByRole('tab', { name }), { button: 0, ctrlKey: false });
+const table = () => within(screen.getByRole('table', { name: 'Danh sách concept' }));
 const open = async () => {
   render(<ConceptManagePage />);
+  await screen.findByRole('table', { name: 'Danh sách concept' });
+};
+const edit = async (name: string) => {
+  fireEvent.click(screen.getByRole('button', { name: `Sửa concept ${name}` }));
+  await screen.findByLabelText(/Tên concept/);
+};
+const create = async () => {
+  fireEvent.click(screen.getByRole('button', { name: 'Thêm concept' }));
   await screen.findByLabelText(/Tên concept/);
 };
 const save = () => fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
@@ -50,7 +59,33 @@ beforeEach(() => {
   });
 });
 
-describe('concept-only admin editor', () => {
+describe('concept management table', () => {
+  it('lists real concepts in a table with status and public links only for visible ones', async () => {
+    await open();
+    expect(screen.getByRole('heading', { level: 1, name: 'Quản lý concept' })).toBeInTheDocument();
+    expect(table().getByText('Chân dung cá nhân')).toBeInTheDocument();
+    expect(table().getByText('Đang mở')).toBeInTheDocument();
+    expect(table().getByText('Đang ẩn')).toBeInTheDocument();
+    expect(
+      table().getByRole('link', { name: 'Xem trang khách của Chân dung cá nhân' }),
+    ).toHaveAttribute('href', '/concept-booking?concept=portrait');
+    expect(
+      table().queryByRole('link', { name: 'Xem trang khách của Áo dài' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText('Hồ sơ thợ')).not.toBeInTheDocument();
+    expect(screen.queryByText('Giờ Studio')).not.toBeInTheDocument();
+    expect(table().queryByRole('button', { name: /Xoá|Xóa/ })).not.toBeInTheDocument();
+  });
+
+  it('filters rows by name', async () => {
+    await open();
+    fireEvent.change(screen.getByLabelText('Tìm concept'), { target: { value: 'ÁO' } });
+    expect(table().queryByText('Chân dung cá nhân')).not.toBeInTheDocument();
+    expect(table().getByText('Áo dài')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Tìm concept'), { target: { value: 'không có' } });
+    expect(screen.getByText('Không tìm thấy concept phù hợp.')).toBeInTheDocument();
+  });
+
   it('edits inline service pricing and wardrobe types when MySQL capabilities are available', async () => {
     records[0] = {
       ...records[0],
@@ -69,6 +104,8 @@ describe('concept-only admin editor', () => {
       costumeTypes: [{ _id: 'type-a', name: 'Áo dài' }],
     }));
     await open();
+    expect(table().getByText('60 phút')).toBeInTheDocument();
+    await edit('Chân dung cá nhân');
     expect(screen.getByLabelText('Giá concept (VND)')).toHaveValue(900000);
     expect(screen.getByRole('checkbox', { name: 'Áo dài' })).toBeChecked();
     fireEvent.change(screen.getByLabelText('Giá concept (VND)'), { target: { value: '950000' } });
@@ -81,32 +118,16 @@ describe('concept-only admin editor', () => {
       ),
     );
   });
-  it('loads real concept content, searches the list and omits unrelated management', async () => {
+
+  it('preserves edits across tabs and saves the full concept, including visibility', async () => {
     await open();
-    expect(screen.getByLabelText(/Tên concept/)).toHaveValue('Chân dung cá nhân');
-    expect(screen.getByRole('link', { name: 'Xem trang khách' })).toHaveAttribute(
-      'href',
-      '/concept-booking?concept=portrait',
-    );
+    await edit('Chân dung cá nhân');
     expect(screen.getAllByRole('tab').map((item) => item.textContent)).toEqual([
       'Thông tin chung',
       'Nội dung giới thiệu',
       'Ảnh tham khảo',
       'Hướng dẫn chuẩn bị',
     ]);
-    expect(screen.queryByText('Hồ sơ thợ')).not.toBeInTheDocument();
-    expect(screen.queryByText('Gói chụp')).not.toBeInTheDocument();
-    expect(screen.queryByText('Giờ Studio')).not.toBeInTheDocument();
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ÁO' } });
-    const list = within(screen.getByRole('complementary', { name: 'Danh sách concept' }));
-    expect(list.queryByRole('button', { name: /Chân dung/ })).not.toBeInTheDocument();
-    expect(list.getByRole('button', { name: /Áo dài/ })).toBeInTheDocument();
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'không có' } });
-    expect(screen.getByText('Không tìm thấy concept phù hợp.')).toBeInTheDocument();
-  });
-
-  it('preserves edits across tabs and saves the full concept, including visibility', async () => {
-    await open();
     fireEvent.change(screen.getByLabelText('Mô tả ngắn'), { target: { value: 'Mô tả mới' } });
     tab('Nội dung giới thiệu');
     fireEvent.change(screen.getByLabelText('Câu chuyện và phong cách'), {
@@ -131,41 +152,51 @@ describe('concept-only admin editor', () => {
       }),
       expect.any(String),
     );
-    expect(screen.queryByRole('link', { name: 'Xem trang khách' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Lưu thay đổi' })).toBeDisabled();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(
+      table().queryByRole('link', { name: 'Xem trang khách của Chân dung cá nhân' }),
+    ).not.toBeInTheDocument();
   });
 
   it('keeps unsaved content until discard is explicitly chosen', async () => {
     await open();
+    await edit('Chân dung cá nhân');
     fireEvent.change(screen.getByLabelText(/Tên concept/), { target: { value: 'Tên chưa lưu' } });
-    fireEvent.click(screen.getByRole('button', { name: /Áo dài.*Đang ẩn/ }));
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Hủy thay đổi' }));
+    expect(await screen.findByText('Bỏ thay đổi chưa lưu?')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục chỉnh sửa' }));
     expect(screen.getByLabelText(/Tên concept/)).toHaveValue('Tên chưa lưu');
     fireEvent.click(screen.getByRole('button', { name: 'Hủy thay đổi' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Bỏ thay đổi' }));
-    expect(screen.getByLabelText(/Tên concept/)).toHaveValue(initial[0].name);
+    fireEvent.click(await screen.findByRole('button', { name: 'Bỏ thay đổi' }));
+    await waitFor(() => expect(screen.queryByLabelText(/Tên concept/)).not.toBeInTheDocument());
     expect(conceptService.save).not.toHaveBeenCalled();
+    await edit('Chân dung cá nhân');
+    expect(screen.getByLabelText(/Tên concept/)).toHaveValue(initial[0].name);
   });
 
-  it('creates a concept and selects its saved record without duplicating a busy submission', async () => {
+  it('closes without confirmation when nothing changed', async () => {
     await open();
-    fireEvent.click(screen.getByRole('button', { name: 'Thêm concept' }));
+    await edit('Áo dài');
+    fireEvent.click(screen.getByRole('button', { name: 'Hủy thay đổi' }));
+    await waitFor(() => expect(screen.queryByLabelText(/Tên concept/)).not.toBeInTheDocument());
+    expect(screen.queryByText('Bỏ thay đổi chưa lưu?')).not.toBeInTheDocument();
+  });
+
+  it('creates a concept without duplicating a busy submission', async () => {
+    await open();
+    await create();
     fireEvent.change(screen.getByLabelText(/Tên concept/), { target: { value: 'Concept mới' } });
     const submit = screen.getByRole('button', { name: 'Lưu thay đổi' });
     fireEvent.click(submit);
     fireEvent.click(submit);
     await screen.findByText('Đã lưu concept.');
     expect(conceptService.save).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('heading', { name: 'Concept mới' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Concept mới.*Đang mở/ })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    expect(table().getByText('Concept mới')).toBeInTheDocument();
   });
 
   it('retains edits and reuses the idempotency key after an uncertain save', async () => {
     await open();
+    await edit('Chân dung cá nhân');
     vi.mocked(conceptService.save).mockRejectedValueOnce(new Error('network'));
     fireEvent.change(screen.getByLabelText('Mô tả ngắn'), {
       target: { value: 'Giữ nội dung này' },
@@ -182,12 +213,13 @@ describe('concept-only admin editor', () => {
 
   it('also preserves the creation retry key if saving succeeds but refreshing fails', async () => {
     await open();
-    fireEvent.click(screen.getByRole('button', { name: 'Thêm concept' }));
+    await create();
     fireEvent.change(screen.getByLabelText(/Tên concept/), { target: { value: 'Tạo an toàn' } });
     vi.mocked(conceptService.manage).mockRejectedValueOnce(new Error('refresh'));
     vi.mocked(conceptService.save).mockResolvedValue({} as never);
     save();
     await screen.findByRole('alert');
+    expect(screen.getByLabelText(/Tên concept/)).toHaveValue('Tạo an toàn');
     save();
     await screen.findByText('Đã lưu concept.');
     expect(vi.mocked(conceptService.save).mock.calls[1][2]).toBe(
@@ -197,6 +229,7 @@ describe('concept-only admin editor', () => {
 
   it('validates incomplete gallery entries even when saving from a different tab', async () => {
     await open();
+    await edit('Chân dung cá nhân');
     tab('Ảnh tham khảo');
     fireEvent.click(screen.getByRole('button', { name: 'Thêm ảnh' }));
     tab('Thông tin chung');
@@ -221,10 +254,9 @@ describe('concept-only admin editor', () => {
     );
   });
 
-  it('opens cover URL editing and never links a hidden concept to a public preview', async () => {
+  it('edits the cover URL of a hidden concept', async () => {
     await open();
-    fireEvent.click(screen.getByRole('button', { name: /Áo dài.*Đang ẩn/ }));
-    expect(screen.queryByRole('link', { name: 'Xem trang khách' })).not.toBeInTheDocument();
+    await edit('Áo dài');
     fireEvent.click(screen.getByRole('button', { name: 'Thay ảnh' }));
     fireEvent.change(screen.getByLabelText(/Đường dẫn ảnh bìa/), {
       target: { value: '/new-cover.webp' },
@@ -244,8 +276,9 @@ describe('concept-only admin editor', () => {
 
   it('handles an empty catalog and validates names from any editor tab', async () => {
     records = [];
-    await open();
-    expect(screen.getByText(/Chưa có concept/)).toBeInTheDocument();
+    render(<ConceptManagePage />);
+    expect(await screen.findByText(/Chưa có concept/)).toBeInTheDocument();
+    await create();
     tab('Hướng dẫn chuẩn bị');
     save();
     await waitFor(() =>

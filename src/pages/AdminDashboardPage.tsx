@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Bar,
@@ -46,10 +46,11 @@ export default function AdminDashboardPage() {
   const [chartView, setChartView] = useState<'day' | 'month'>('month');
   const [scheduleView, setScheduleView] = useState<'table' | 'calendar'>('table');
   const [now] = useState(() => new Date());
-  const refresh = useCallback(
-    () => dispatch(fetchDashboardStats({ userId: person || undefined })),
-    [dispatch, person],
-  );
+  const lastRefreshAt = useRef(0);
+  const refresh = useCallback(() => {
+    lastRefreshAt.current = Date.now();
+    return dispatch(fetchDashboardStats({ userId: person || undefined }));
+  }, [dispatch, person]);
   useEffect(() => {
     void refresh();
   }, [refresh]);
@@ -58,7 +59,8 @@ export default function AdminDashboardPage() {
   }, [dispatch]);
   useEffect(() => {
     const update = () => {
-      if (document.visibilityState === 'visible') void refresh();
+      if (document.visibilityState === 'visible' && Date.now() - lastRefreshAt.current >= 60000)
+        void refresh();
     };
     const timer = setInterval(update, 60000);
     document.addEventListener('visibilitychange', update);

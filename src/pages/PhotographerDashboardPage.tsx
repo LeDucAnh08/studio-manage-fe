@@ -105,17 +105,23 @@ export default function PhotographerDashboardPage() {
     };
   }, [key, period, service, metric, group, page]);
   useEffect(() => {
+    if (!data) return;
+    const loadedAt = Date.now();
     const refresh = () => setReload((value) => value + 1);
-    window.addEventListener('focus', refresh);
+    const onFocus = () => {
+      if (Date.now() - loadedAt >= 60000 || Date.parse(data.nextRefreshAt || '') <= Date.now())
+        refresh();
+    };
+    window.addEventListener('focus', onFocus);
     const delay = Date.parse(data?.nextRefreshAt || '') - Date.now();
     const timer = Number.isFinite(delay)
       ? window.setTimeout(refresh, Math.max(1000, Math.min(delay, 2147483647)))
       : undefined;
     return () => {
-      window.removeEventListener('focus', refresh);
+      window.removeEventListener('focus', onFocus);
       window.clearTimeout(timer);
     };
-  }, [data?.nextRefreshAt]);
+  }, [data]);
 
   const today = vietnamCalendarDate(data?.now || new Date().toISOString());
   const [year, month] = today.split('-').map(Number);

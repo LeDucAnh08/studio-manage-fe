@@ -1,11 +1,20 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
-import { ExternalLink, ImageIcon, Plus, Search, Trash2 } from 'lucide-react';
-import { Button } from '../components/ui/button';
-import { ConfirmDialog } from '../components/ui/confirm-dialog';
+import { ImageIcon, Plus, Trash2 } from 'lucide-react';
+import {
+  Badge,
+  Button,
+  ConfirmDialog,
+  DataTable,
+  Modal,
+  PageHeader,
+  SearchInput,
+  TableSkeleton,
+} from '@/components/ui';
+import type { Column } from '@/components/ui';
 import { usePortfolioUnsavedChanges } from '../hooks/usePortfolioUnsavedChanges';
 import { DEFAULT_PRINT_GIFT, PrintGiftFields } from '../components/PrintGiftFields';
-import { Concept, conceptError, conceptService } from '../services/conceptService';
+import { Concept, conceptError, conceptService, money } from '../services/conceptService';
 import '../styles/concept-manage.css';
 
 type ConceptForm = Omit<Concept, '_id'> & { id?: string };
@@ -51,11 +60,11 @@ const sections = [
   ['preparation', 'Hướng dẫn chuẩn bị'],
 ] as const;
 
-function ConceptImage({ src }: { src: string }) {
+function ConceptImage({ src, className = '' }: { src: string; className?: string }) {
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [src]);
   return (
-    <div className="concept-manage-image">
+    <div className={`concept-manage-image ${className}`}>
       {src && !failed ? (
         <img src={src} alt="" onError={() => setFailed(true)} />
       ) : (
@@ -67,23 +76,33 @@ function ConceptImage({ src }: { src: string }) {
 
 export default function ConceptManagePage() {
   const [concepts, setConcepts] = useState<Concept[] | null>(null);
+  const [editorOpen, setEditorOpen] = useState(false);
   const [form, setForm] = useState<ConceptForm>(emptyForm);
   const [baseline, setBaseline] = useState<ConceptForm>(emptyForm);
   const [search, setSearch] = useState('');
   const [section, setSection] = useState('general');
   const [showCoverUrl, setShowCoverUrl] = useState(false);
+  const [loadError, setLoadError] = useState('');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [inlineServices, setInlineServices] = useState(false);
   const [costumeTypes, setCostumeTypes] = useState<{ _id: string; name: string }[]>([]);
-  const [pendingForm, setPendingForm] = useState<ConceptForm | null>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const receipt = useRef<{ signature: string; key: string } | null>(null);
   const saving = useRef(false);
   const nameInput = useRef<HTMLInputElement>(null);
-  const dirty = JSON.stringify(form) !== JSON.stringify(baseline);
+  const dirty = editorOpen && JSON.stringify(form) !== JSON.stringify(baseline);
   usePortfolioUnsavedChanges(dirty);
+
+  const load = async () => {
+    const data = await conceptService.manage();
+    setConcepts(data.concepts);
+    setInlineServices(data.capabilities?.conceptServicesInline === true);
+    setCostumeTypes(data.costumeTypes || []);
+    return data;
+  };
 
   useEffect(() => {
     let active = true;
@@ -94,12 +113,9 @@ export default function ConceptManagePage() {
         setConcepts(data.concepts);
         setInlineServices(data.capabilities?.conceptServicesInline === true);
         setCostumeTypes(data.costumeTypes || []);
-        const initial = data.concepts[0] ? editForm(data.concepts[0]) : emptyForm();
-        setForm(initial);
-        setBaseline(initial);
       })
       .catch((e) => {
-        if (active) setError(conceptError(e));
+        if (active) setLoadError(conceptError(e));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -109,22 +125,29 @@ export default function ConceptManagePage() {
     };
   }, []);
 
-  const openForm = (next: ConceptForm) => {
+  const openEditor = (next: ConceptForm) => {
     setForm(next);
     setBaseline(next);
     setSection('general');
     setShowCoverUrl(false);
     setError('');
     setMessage('');
+    setEditorOpen(true);
   };
-  const choose = (next: ConceptForm) => {
+  const closeEditor = () => {
+    setEditorOpen(false);
+    setError('');
+    const reset = emptyForm();
+    setForm(reset);
+    setBaseline(reset);
+  };
+  const requestClose = () => {
     if (busy) return;
-    if (dirty) setPendingForm(next);
-    else openForm(next);
+    if (dirty) setConfirmDiscard(true);
+    else closeEditor();
   };
   const change = <K extends keyof ConceptForm>(key: K, value: ConceptForm[K]) => {
     setForm((current) => ({ ...current, [key]: value }));
-    setMessage('');
   };
   const save = async () => {
     if (saving.current) return;
@@ -157,26 +180,14 @@ export default function ConceptManagePage() {
     saving.current = true;
     setBusy(true);
     setError('');
-    setMessage('');
     try {
       const signature = JSON.stringify(form);
       if (receipt.current?.signature !== signature)
         receipt.current = { signature, key: crypto.randomUUID() };
       await conceptService.save('concept', form, receipt.current.key);
-      const data = await conceptService.manage();
-      setConcepts(data.concepts);
-      const created = data.concepts.filter(
-        (item) => !concepts?.some((old) => old._id === item._id) && item.name === form.name.trim(),
-      );
-      const saved = form.id
-        ? data.concepts.find((item) => item._id === form.id)
-        : created.length === 1
-          ? created[0]
-          : undefined;
-      const next = saved ? editForm(saved) : emptyForm();
-      setForm(next);
-      setBaseline(next);
+      await load();
       receipt.current = null;
+      closeEditor();
       setMessage('Đã lưu concept.');
     } catch (e) {
       // Preserve the key even if the refresh fails after a successful creation.
@@ -186,11 +197,109 @@ export default function ConceptManagePage() {
       setBusy(false);
     }
   };
+
+  const filtered = useMemo(() => {
+    const keyword = search.trim().toLocaleLowerCase('vi');
+    if (!concepts) return [];
+    if (!keyword) return concepts;
+    return concepts.filter((item) => item.name.toLocaleLowerCase('vi').includes(keyword));
+  }, [concepts, search]);
   const selected = concepts?.find((item) => item._id === form.id);
-  const filtered =
-    concepts?.filter((item) =>
-      item.name.toLocaleLowerCase('vi').includes(search.trim().toLocaleLowerCase('vi')),
-    ) || [];
+
+  const columns: Column<Concept>[] = [
+    {
+      key: 'cover',
+      header: 'Ảnh bìa',
+      className: 'w-[88px]',
+      render: (item) => <ConceptImage src={item.coverUrl} className="concept-manage-thumb" />,
+    },
+    {
+      key: 'name',
+      header: 'Tên concept',
+      render: (item) => (
+        <div className="concept-manage-cell-name">
+          <span className="font-medium">{item.name}</span>
+          {item.description && <span className="concept-manage-cell-desc">{item.description}</span>}
+        </div>
+      ),
+    },
+    ...(inlineServices
+      ? ([
+          {
+            key: 'price',
+            header: 'Giá',
+            align: 'right',
+            className: 'whitespace-nowrap tabular-nums',
+            render: (item) => (item.price != null ? money(item.price) : '—'),
+          },
+          {
+            key: 'duration',
+            header: 'Thời lượng',
+            className: 'whitespace-nowrap',
+            render: (item) => (item.durationMinutes ? `${item.durationMinutes} phút` : '—'),
+          },
+          {
+            key: 'people',
+            header: 'Số người tối đa',
+            align: 'center',
+            render: (item) => item.maxPeople ?? '—',
+          },
+          {
+            key: 'retouch',
+            header: 'Ảnh chỉnh sửa',
+            align: 'center',
+            render: (item) => item.retouchQuota ?? '—',
+          },
+        ] as Column<Concept>[])
+      : []),
+    {
+      key: 'gallery',
+      header: 'Ảnh tham khảo',
+      align: 'center',
+      render: (item) => item.gallery?.length || 0,
+    },
+    {
+      key: 'status',
+      header: 'Trạng thái',
+      render: (item) => (
+        <Badge variant={item.active ? 'success' : 'secondary'}>
+          {item.active ? 'Đang mở' : 'Đang ẩn'}
+        </Badge>
+      ),
+    },
+    {
+      key: 'actions',
+      header: 'Thao tác',
+      align: 'right',
+      className: 'whitespace-nowrap',
+      render: (item) => (
+        <span className="staff-row-actions">
+          {item.active && (
+            <Button asChild variant="link" size="sm" className="staff-row-action">
+              <a
+                href={`/concept-booking?concept=${item._id}`}
+                target="_blank"
+                rel="noreferrer"
+                aria-label={`Xem trang khách của ${item.name}`}
+              >
+                Xem trang khách
+              </a>
+            </Button>
+          )}
+          <Button
+            variant="link"
+            size="sm"
+            className="staff-row-action"
+            aria-label={`Sửa concept ${item.name}`}
+            onClick={() => openEditor(editForm(item))}
+          >
+            Sửa
+          </Button>
+        </span>
+      ),
+    },
+  ];
+
   const textFields = (
     fields: readonly (readonly [
       keyof Pick<
@@ -215,339 +324,334 @@ export default function ConceptManagePage() {
 
   return (
     <div className="concept-manage">
-      <header className="concept-manage-heading">
-        <h1>Quản lý concept</h1>
-        <p>Quản lý nội dung, hình ảnh và trạng thái hiển thị của concept.</p>
-      </header>
-      {error && (
-        <div className="concept-manage-notice is-error" role="alert">
-          {error}
-        </div>
-      )}
+      <PageHeader
+        as="h1"
+        title="Quản lý concept"
+        description="Quản lý nội dung, hình ảnh và trạng thái hiển thị của concept."
+        action={
+          <Button
+            variant="gradient"
+            disabled={!concepts}
+            onClick={() => openEditor(emptyForm())}
+          >
+            <Plus />
+            Thêm concept
+          </Button>
+        }
+      />
+
+      <div className="mb-4 max-w-md">
+        <SearchInput
+          value={search}
+          onChange={setSearch}
+          onSearch={() => {}}
+          onClear={() => setSearch('')}
+          placeholder="Tìm theo tên concept…"
+          aria-label="Tìm concept"
+        />
+      </div>
+
       {message && (
         <div className="concept-manage-notice is-success" role="status">
           {message}
         </div>
       )}
-      {loading && <p role="status">Đang tải concept…</p>}
-      {!loading && !concepts && (
-        <Button variant="outline" onClick={() => window.location.reload()}>
-          Thử tải lại
-        </Button>
+      {loadError && (
+        <div role="alert" className="rounded-lg border bg-card p-4 mb-4">
+          <p>{loadError}</p>
+          <Button className="mt-3" variant="outline" onClick={() => window.location.reload()}>
+            Thử tải lại
+          </Button>
+        </div>
       )}
-      {concepts && (
-        <div className="concept-manage-layout">
-          <aside className="concept-manage-list" aria-label="Danh sách concept">
-            <div className="concept-manage-tools">
-              <label className="concept-manage-search">
-                <Search size={18} aria-hidden="true" />
-                <input
-                  type="search"
-                  aria-label="Tìm concept"
-                  placeholder="Tìm concept"
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                />
-              </label>
-              <Button variant="outline" disabled={busy} onClick={() => choose(emptyForm())}>
-                <Plus size={17} aria-hidden="true" /> Thêm concept
-              </Button>
+
+      {loading ? (
+        <TableSkeleton cols={inlineServices ? 9 : 5} />
+      ) : (
+        concepts && (
+          <div className="min-w-0">
+            <DataTable<Concept>
+              aria-label="Danh sách concept"
+              className="concept-manage-table"
+              data={filtered}
+              keyExtractor={(item) => item._id}
+              emptyTitle={
+                concepts.length
+                  ? 'Không tìm thấy concept phù hợp.'
+                  : 'Chưa có concept. Thêm concept đầu tiên để bắt đầu.'
+              }
+              columns={columns}
+              pagination={{ pageSize: 10 }}
+            />
+          </div>
+        )
+      )}
+
+      <Modal
+        open={editorOpen}
+        onOpenChange={(open) => {
+          if (!open) requestClose();
+        }}
+        size="xl"
+        title={
+          <span className="concept-manage-modal-title">
+            {form.id ? `Sửa concept: ${selected?.name || form.name}` : 'Thêm concept mới'}
+            {selected && (
+              <Badge variant={selected.active ? 'success' : 'secondary'}>
+                {selected.active ? 'Đang mở' : 'Đang ẩn'}
+              </Badge>
+            )}
+          </span>
+        }
+        description="Trạng thái hiển thị và nội dung chỉ áp dụng sau khi lưu."
+        className="concept-manage concept-manage-dialog"
+      >
+        <form
+          className="concept-manage-editor"
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save();
+          }}
+        >
+          {error && (
+            <div className="concept-manage-notice is-error" role="alert">
+              {error}
             </div>
-            <div className="concept-manage-items">
-              {filtered.map((item) => (
-                <button
-                  key={item._id}
-                  type="button"
-                  className="concept-manage-item"
-                  aria-label={`${item.name}, ${item.active ? 'Đang mở' : 'Đang ẩn'}`}
-                  aria-pressed={form.id === item._id}
-                  disabled={busy}
-                  onClick={() => {
-                    if (item._id !== form.id) choose(editForm(item));
-                  }}
-                >
-                  <ConceptImage src={item.coverUrl} />
-                  <span className="concept-manage-item-name">{item.name}</span>
-                  <span className={`concept-manage-status ${item.active ? 'is-active' : ''}`}>
-                    {item.active ? 'Đang mở' : 'Đang ẩn'}
-                  </span>
-                </button>
-              ))}
-              {!filtered.length && (
-                <p className="concept-manage-empty">
-                  {concepts.length
-                    ? 'Không tìm thấy concept phù hợp.'
-                    : 'Chưa có concept. Thêm concept đầu tiên để bắt đầu.'}
-                </p>
-              )}
-            </div>
-          </aside>
-          <form
-            className="concept-manage-editor"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void save();
-            }}
-          >
-            <header className="concept-manage-editor-heading">
-              <div>
-                <h2>{selected?.name || 'Thêm concept mới'}</h2>
-                {selected && (
-                  <span className={`concept-manage-status ${selected.active ? 'is-active' : ''}`}>
-                    {selected.active ? 'Đang mở' : 'Đang ẩn'}
-                  </span>
-                )}
-              </div>
-              {selected?.active && (
-                <a
-                  className="concept-manage-public"
-                  href={`/concept-booking?concept=${selected._id}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  <ExternalLink size={17} aria-hidden="true" />
-                  Xem trang khách
-                </a>
-              )}
-            </header>
-            <fieldset className="concept-manage-fields" disabled={busy}>
-              <legend className="sr-only">Nội dung concept</legend>
-              <Tabs.Root value={section} onValueChange={setSection}>
-                <Tabs.List className="concept-manage-tabs" aria-label="Nội dung concept">
-                  {sections.map(([key, label]) => (
-                    <Tabs.Trigger key={key} value={key} type="button">
-                      {label}
-                    </Tabs.Trigger>
-                  ))}
-                </Tabs.List>
-                <Tabs.Content value="general" className="concept-manage-panel">
-                  <div className="concept-manage-general">
-                    <div className="concept-manage-cover">
-                      <ConceptImage src={form.coverUrl} />
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        aria-expanded={showCoverUrl}
-                        onClick={() => setShowCoverUrl(!showCoverUrl)}
-                      >
-                        <ImageIcon size={16} aria-hidden="true" />
-                        Thay ảnh
-                      </Button>
-                      {(showCoverUrl || !form.coverUrl) && (
-                        <label className="concept-manage-field">
-                          Đường dẫn ảnh bìa
-                          <input
-                            value={form.coverUrl}
-                            inputMode="url"
-                            placeholder="https://… hoặc /images/…"
-                            onChange={(event) => change('coverUrl', event.target.value)}
-                          />
-                          <small>Dùng đường dẫn ảnh đã tải lên hoặc URL ảnh công khai.</small>
-                        </label>
-                      )}
-                    </div>
-                    <div className="concept-manage-summary">
-                      <label className="concept-manage-field">
-                        Tên concept <span className="concept-manage-required">*</span>
-                        <input
-                          ref={nameInput}
-                          required
-                          maxLength={120}
-                          value={form.name}
-                          onChange={(event) => change('name', event.target.value)}
-                        />
-                      </label>
-                      <label className="concept-manage-field">
-                        Mô tả ngắn
-                        <textarea
-                          maxLength={4000}
-                          rows={4}
-                          value={form.description}
-                          onChange={(event) => change('description', event.target.value)}
-                        />
-                      </label>
-                    </div>
-                  </div>
-                  {inlineServices && (
-                    <div className="concept-manage-summary">
-                      {serviceFields.map(([key, label, min, max]) => (
-                        <label className="concept-manage-field" key={key}>
-                          {label}
-                          <input
-                            type="number"
-                            min={min}
-                            max={max}
-                            step={1}
-                            value={Number.isFinite(form[key]) ? form[key] : ''}
-                            onChange={(event) =>
-                              change(
-                                key,
-                                event.target.value === '' ? undefined : Number(event.target.value),
-                              )
-                            }
-                          />
-                        </label>
-                      ))}
-                      <fieldset className="space-y-2">
-                        <legend>Loại trang phục đi kèm</legend>
-                        {costumeTypes.map((type) => (
-                          <label className="flex items-center gap-2" key={type._id}>
-                            <input
-                              type="checkbox"
-                              checked={form.costumeTypes?.includes(type._id) || false}
-                              onChange={(event) =>
-                                change(
-                                  'costumeTypes',
-                                  event.target.checked
-                                    ? [...(form.costumeTypes || []), type._id]
-                                    : (form.costumeTypes || []).filter((id) => id !== type._id),
-                                )
-                              }
-                            />
-                            {type.name}
-                          </label>
-                        ))}
-                      </fieldset>
-                    </div>
-                  )}
-                  <div className="concept-manage-visibility">
-                    <div>
-                      <label htmlFor="concept-visible">Hiển thị concept</label>
-                      <p>Cho phép khách hàng xem concept này trên trang khách.</p>
-                    </div>
-                    <input
-                      id="concept-visible"
-                      type="checkbox"
-                      role="switch"
-                      checked={form.active}
-                      onChange={(event) => change('active', event.target.checked)}
-                    />
-                  </div>
-                  {inlineServices && (
-                    <PrintGiftFields
-                      value={form.printGift}
-                      disabled={busy}
-                      onChange={(next) => change('printGift', next)}
-                    />
-                  )}
-                </Tabs.Content>
-                <Tabs.Content value="introduction" className="concept-manage-panel">
-                  {textFields([
-                    ['styleSummary', 'Tóm tắt phong cách', 300],
-                    ['story', 'Câu chuyện và phong cách', 6000],
-                    ['audience', 'Phù hợp với', 1000],
-                    ['setting', 'Không gian chụp', 1000],
-                  ])}
-                </Tabs.Content>
-                <Tabs.Content value="gallery" className="concept-manage-panel">
-                  <div className="concept-manage-section-heading">
-                    <div>
-                      <h3>Ảnh tham khảo</h3>
-                      <p>Hình ảnh giúp khách hàng hình dung phong cách concept. Tối đa 24 ảnh.</p>
-                    </div>
+          )}
+          <fieldset className="concept-manage-fields" disabled={busy}>
+            <legend className="sr-only">Nội dung concept</legend>
+            <Tabs.Root value={section} onValueChange={setSection}>
+              <Tabs.List className="concept-manage-tabs" aria-label="Nội dung concept">
+                {sections.map(([key, label]) => (
+                  <Tabs.Trigger key={key} value={key} type="button">
+                    {label}
+                  </Tabs.Trigger>
+                ))}
+              </Tabs.List>
+              <Tabs.Content value="general" className="concept-manage-panel">
+                <div className="concept-manage-general">
+                  <div className="concept-manage-cover">
+                    <ConceptImage src={form.coverUrl} />
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
-                      disabled={(form.gallery?.length || 0) >= 24}
+                      aria-expanded={showCoverUrl}
+                      onClick={() => setShowCoverUrl(!showCoverUrl)}
+                    >
+                      <ImageIcon size={16} aria-hidden="true" />
+                      Thay ảnh
+                    </Button>
+                    {(showCoverUrl || !form.coverUrl) && (
+                      <label className="concept-manage-field">
+                        Đường dẫn ảnh bìa
+                        <input
+                          value={form.coverUrl}
+                          inputMode="url"
+                          placeholder="https://… hoặc /images/…"
+                          onChange={(event) => change('coverUrl', event.target.value)}
+                        />
+                        <small>Dùng đường dẫn ảnh đã tải lên hoặc URL ảnh công khai.</small>
+                      </label>
+                    )}
+                  </div>
+                  <div className="concept-manage-summary">
+                    <label className="concept-manage-field">
+                      Tên concept <span className="concept-manage-required">*</span>
+                      <input
+                        ref={nameInput}
+                        required
+                        maxLength={120}
+                        value={form.name}
+                        onChange={(event) => change('name', event.target.value)}
+                      />
+                    </label>
+                    <label className="concept-manage-field">
+                      Mô tả ngắn
+                      <textarea
+                        maxLength={4000}
+                        rows={4}
+                        value={form.description}
+                        onChange={(event) => change('description', event.target.value)}
+                      />
+                    </label>
+                  </div>
+                </div>
+                {inlineServices && (
+                  <div className="concept-manage-services">
+                    {serviceFields.map(([key, label, min, max]) => (
+                      <label className="concept-manage-field" key={key}>
+                        {label}
+                        <input
+                          type="number"
+                          min={min}
+                          max={max}
+                          step={1}
+                          value={Number.isFinite(form[key]) ? form[key] : ''}
+                          onChange={(event) =>
+                            change(
+                              key,
+                              event.target.value === '' ? undefined : Number(event.target.value),
+                            )
+                          }
+                        />
+                      </label>
+                    ))}
+                    <fieldset className="concept-manage-costume-types">
+                      <legend>Loại trang phục đi kèm</legend>
+                      {costumeTypes.map((type) => (
+                        <label className="flex items-center gap-2" key={type._id}>
+                          <input
+                            type="checkbox"
+                            checked={form.costumeTypes?.includes(type._id) || false}
+                            onChange={(event) =>
+                              change(
+                                'costumeTypes',
+                                event.target.checked
+                                  ? [...(form.costumeTypes || []), type._id]
+                                  : (form.costumeTypes || []).filter((id) => id !== type._id),
+                              )
+                            }
+                          />
+                          {type.name}
+                        </label>
+                      ))}
+                    </fieldset>
+                  </div>
+                )}
+                <div className="concept-manage-visibility">
+                  <div>
+                    <label htmlFor="concept-visible">Hiển thị concept</label>
+                    <p>Cho phép khách hàng xem concept này trên trang khách.</p>
+                  </div>
+                  <input
+                    id="concept-visible"
+                    type="checkbox"
+                    role="switch"
+                    checked={form.active}
+                    onChange={(event) => change('active', event.target.checked)}
+                  />
+                </div>
+                {inlineServices && (
+                  <PrintGiftFields
+                    value={form.printGift}
+                    disabled={busy}
+                    onChange={(next) => change('printGift', next)}
+                  />
+                )}
+              </Tabs.Content>
+              <Tabs.Content value="introduction" className="concept-manage-panel">
+                {textFields([
+                  ['styleSummary', 'Tóm tắt phong cách', 300],
+                  ['story', 'Câu chuyện và phong cách', 6000],
+                  ['audience', 'Phù hợp với', 1000],
+                  ['setting', 'Không gian chụp', 1000],
+                ])}
+              </Tabs.Content>
+              <Tabs.Content value="gallery" className="concept-manage-panel">
+                <div className="concept-manage-section-heading">
+                  <div>
+                    <h3>Ảnh tham khảo</h3>
+                    <p>Hình ảnh giúp khách hàng hình dung phong cách concept. Tối đa 24 ảnh.</p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={(form.gallery?.length || 0) >= 24}
+                    onClick={() =>
+                      change('gallery', [...(form.gallery || []), { url: '', caption: '' }])
+                    }
+                  >
+                    <Plus size={16} aria-hidden="true" />
+                    Thêm ảnh
+                  </Button>
+                </div>
+                {!form.gallery?.length && (
+                  <p className="concept-manage-empty">
+                    Chưa có ảnh tham khảo. Thêm ảnh để giới thiệu concept.
+                  </p>
+                )}
+                {form.gallery?.map((image, index) => (
+                  <div className="concept-manage-gallery-item" key={index}>
+                    <ConceptImage src={image.url} />
+                    <div>
+                      <label className="concept-manage-field">
+                        Đường dẫn ảnh {index + 1}
+                        <input
+                          required
+                          inputMode="url"
+                          value={image.url}
+                          onChange={(event) =>
+                            change(
+                              'gallery',
+                              form.gallery?.map((item, at) =>
+                                at === index ? { ...item, url: event.target.value } : item,
+                              ),
+                            )
+                          }
+                        />
+                      </label>
+                      <label className="concept-manage-field">
+                        Chú thích ảnh {index + 1}
+                        <input
+                          maxLength={200}
+                          value={image.caption}
+                          onChange={(event) =>
+                            change(
+                              'gallery',
+                              form.gallery?.map((item, at) =>
+                                at === index ? { ...item, caption: event.target.value } : item,
+                              ),
+                            )
+                          }
+                        />
+                      </label>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`Xóa ảnh ${index + 1}`}
                       onClick={() =>
-                        change('gallery', [...(form.gallery || []), { url: '', caption: '' }])
+                        change(
+                          'gallery',
+                          form.gallery?.filter((_, at) => at !== index),
+                        )
                       }
                     >
-                      <Plus size={16} aria-hidden="true" />
-                      Thêm ảnh
+                      <Trash2 size={17} aria-hidden="true" />
                     </Button>
                   </div>
-                  {!form.gallery?.length && (
-                    <p className="concept-manage-empty">
-                      Chưa có ảnh tham khảo. Thêm ảnh để giới thiệu concept.
-                    </p>
-                  )}
-                  {form.gallery?.map((image, index) => (
-                    <div className="concept-manage-gallery-item" key={index}>
-                      <ConceptImage src={image.url} />
-                      <div>
-                        <label className="concept-manage-field">
-                          Đường dẫn ảnh {index + 1}
-                          <input
-                            required
-                            inputMode="url"
-                            value={image.url}
-                            onChange={(event) =>
-                              change(
-                                'gallery',
-                                form.gallery?.map((item, at) =>
-                                  at === index ? { ...item, url: event.target.value } : item,
-                                ),
-                              )
-                            }
-                          />
-                        </label>
-                        <label className="concept-manage-field">
-                          Chú thích ảnh {index + 1}
-                          <input
-                            maxLength={200}
-                            value={image.caption}
-                            onChange={(event) =>
-                              change(
-                                'gallery',
-                                form.gallery?.map((item, at) =>
-                                  at === index ? { ...item, caption: event.target.value } : item,
-                                ),
-                              )
-                            }
-                          />
-                        </label>
-                      </div>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`Xóa ảnh ${index + 1}`}
-                        onClick={() =>
-                          change(
-                            'gallery',
-                            form.gallery?.filter((_, at) => at !== index),
-                          )
-                        }
-                      >
-                        <Trash2 size={17} aria-hidden="true" />
-                      </Button>
-                    </div>
-                  ))}
-                </Tabs.Content>
-                <Tabs.Content value="preparation" className="concept-manage-panel">
-                  {textFields([
-                    ['wardrobeGuidance', 'Gợi ý trang phục', 1000],
-                    ['preparation', 'Chuẩn bị trước buổi chụp', 2000],
-                  ])}
-                </Tabs.Content>
-              </Tabs.Root>
-            </fieldset>
-            <footer className="concept-manage-actions">
-              <span>{dirty ? 'Có thay đổi chưa lưu' : 'Thay đổi được áp dụng sau khi lưu.'}</span>
-              <div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={busy || !dirty}
-                  onClick={() => choose(baseline)}
-                >
-                  Hủy thay đổi
-                </Button>
-                <Button type="submit" disabled={busy || (!dirty && !!form.id)}>
-                  {busy ? 'Đang lưu…' : 'Lưu thay đổi'}
-                </Button>
-              </div>
-            </footer>
-          </form>
-        </div>
-      )}
+                ))}
+              </Tabs.Content>
+              <Tabs.Content value="preparation" className="concept-manage-panel">
+                {textFields([
+                  ['wardrobeGuidance', 'Gợi ý trang phục', 1000],
+                  ['preparation', 'Chuẩn bị trước buổi chụp', 2000],
+                ])}
+              </Tabs.Content>
+            </Tabs.Root>
+          </fieldset>
+          <footer className="concept-manage-actions staff-modal-footer">
+            <span>{dirty ? 'Có thay đổi chưa lưu' : 'Thay đổi được áp dụng sau khi lưu.'}</span>
+            <div>
+              <Button type="button" variant="outline" disabled={busy} onClick={requestClose}>
+                Hủy thay đổi
+              </Button>
+              <Button type="submit" variant="gradient" disabled={busy || (!dirty && !!form.id)}>
+                {busy ? 'Đang lưu…' : 'Lưu thay đổi'}
+              </Button>
+            </div>
+          </footer>
+        </form>
+      </Modal>
+
       <ConfirmDialog
-        open={!!pendingForm}
+        open={confirmDiscard}
         onOpenChange={(open) => {
-          if (!open) setPendingForm(null);
+          if (!open) setConfirmDiscard(false);
         }}
         title="Bỏ thay đổi chưa lưu?"
         message="Các thay đổi chưa lưu của concept hiện tại sẽ bị bỏ."
@@ -555,8 +659,8 @@ export default function ConceptManagePage() {
         confirmLabel="Bỏ thay đổi"
         destructive={false}
         onConfirm={() => {
-          if (pendingForm) openForm(pendingForm);
-          setPendingForm(null);
+          setConfirmDiscard(false);
+          closeEditor();
         }}
       />
     </div>

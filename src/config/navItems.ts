@@ -19,7 +19,6 @@ import {
   Wrench,
 } from 'lucide-react';
 import type { UserRole } from '../types';
-import SaleProposalsPage from '../pages/SaleProposalsPage';
 import DashboardPage from '../pages/DashboardPage';
 import PhotographerPortfolioPage from '../pages/PhotographerPortfolioPage';
 import CustomersPage from '../pages/CustomersPage';
@@ -33,11 +32,11 @@ import UsersPage, { LegacyUsersRedirect } from '../pages/UsersPage';
 import CustomerSizePage from '../pages/CustomerSizePage';
 import PackagesPage from '../pages/PackagesPage';
 import FeedbackPage from '../pages/FeedbackPage';
-import BookingWorkflowListPage from '../pages/BookingWorkflowListPage';
+import BookingWorkflowListPage, { OrdersListRedirect } from '../pages/BookingWorkflowListPage';
+import RentalListPage from '../pages/RentalListPage';
 import { clientPortalEnabled } from './features';
 import ConceptOrdersPage from '../pages/ConceptOrdersPage';
 import ConceptManagePage from '../pages/ConceptManagePage';
-import RentalListPage from '../pages/RentalListPage';
 import ReportsPage from '../pages/ReportsPage';
 import SePayReceiptsPage from '../pages/SePayReceiptsPage';
 import PhotographersManagePage from '../pages/PhotographersManagePage';
@@ -61,10 +60,11 @@ export interface NavItem {
 export const navItems: NavItem[] = [
   {
     to: '/sales/order-proposals',
+    hidden: true,
     label: 'Yêu cầu đặt hộ',
     icon: ClipboardList,
     allowedRoles: [0, 1, 7],
-    component: SaleProposalsPage,
+    component: OrdersListRedirect,
   },
   {
     to: '/concept-orders',

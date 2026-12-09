@@ -7,7 +7,6 @@ export function useShootWindowRefresh(
   reload: Dispatch<SetStateAction<number>>,
 ) {
   useEffect(() => {
-    const refresh = () => reload((value) => value + 1);
     const now = Date.now();
     const next = Math.min(
       ...items
@@ -17,13 +16,29 @@ export function useShootWindowRefresh(
         ])
         .filter((time) => time > now),
     );
-    const timer = Number.isFinite(next)
-      ? window.setTimeout(refresh, Math.min(next - now, 2147483647))
-      : undefined;
+    let timer: number | undefined;
+    let refreshed = false;
+    const refresh = () => {
+      if (refreshed) return;
+      const current = Date.now();
+      if (current >= next || current - now >= 60000) {
+        refreshed = true;
+        reload((value) => value + 1);
+      } else if (Number.isFinite(next)) {
+        window.clearTimeout(timer);
+        timer = window.setTimeout(refresh, Math.min(next - current, 2147483647));
+      }
+    };
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refresh();
+    };
+    refresh();
     window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [items, reload]);
 }

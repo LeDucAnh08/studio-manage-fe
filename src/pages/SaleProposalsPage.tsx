@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import {
   saleProposalService,
@@ -7,13 +7,21 @@ import {
   proposalLabels,
   proposalServiceLabels,
   startSalePreparation,
+  getSalePreparation,
+  stopSalePreparation,
   type ProposalService,
   type SaleProposal,
 } from '../services/saleProposalService';
-import { Button, Input } from '../components/ui';
-import type { User } from '../types';
+import { Button, ConfirmDialog, Input } from '../components/ui';
+import CreateOrderButton from '../components/CreateOrderButton';
 
 const money = (value: unknown) => Number(value || 0).toLocaleString('vi-VN') + ' đ';
+const staffOrderPath = (path: string) =>
+  path
+    .replace('/account/bookings/', '/workflow-bookings/')
+    .replace('/account/concept-orders/', '/concept-orders/')
+    .replace('/account/rentals/', '/rental-orders/')
+    .split('?')[0];
 const durationLabels: Record<string, string> = {
   full_day: 'Trọn ngày',
   half_day: 'Nửa ngày',
@@ -41,19 +49,30 @@ const labels: Record<string, string> = {
   preparation: 'Chuẩn bị',
   wardrobeGuidance: 'Hướng dẫn trang phục',
 };
-export default function SaleProposalsPage() {
+export default function SaleProposalsPage({ embedded = false }: { embedded?: boolean }) {
   const { user } = useAuth();
   const operator = !!user?.roles.some((r) => [0, 1, 7].includes(r));
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [params, setParams] = useSearchParams();
   const [items, setItems] = useState<SaleProposal[]>([]),
     [item, setItem] = useState<SaleProposal | null>(null);
-  const [page, setPage] = useState(1),
-    [total, setTotal] = useState(0);
-  const [search, setSearch] = useState(''),
-    [customers, setCustomers] = useState<Pick<User, '_id' | 'name' | 'username'>[]>([]);
-  const [client, setClient] = useState(''),
-    [service, setService] = useState<ProposalService>('yearbook');
+  const requestedPage = Number(params.get('page') || 1);
+  const page =
+    Number.isSafeInteger(requestedPage) && requestedPage > 0 && requestedPage <= 100000
+      ? requestedPage
+      : 1;
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const setPage = (next: number) =>
+    setParams((previous) => {
+      const updated = new URLSearchParams(previous);
+      updated.set('page', String(next));
+      return updated;
+    });
   const [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
     [accepted, setAccepted] = useState(false),
@@ -61,8 +80,10 @@ export default function SaleProposalsPage() {
   useEffect(() => {
     let active = true;
     setItem(null);
+    setDeleteOpen(false);
     setAccepted(false);
     setError('');
+    setLoading(true);
     const request = id
       ? saleProposalService.get(id).then((value) => {
           if (active) setItem(value);
@@ -73,31 +94,17 @@ export default function SaleProposalsPage() {
             setTotal(value.pagination.total);
           }
         });
-    request.catch((e) => {
-      if (active) setError(saleError(e));
-    });
+    request
+      .catch((e) => {
+        if (active) setError(saleError(e));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
     return () => {
       active = false;
     };
-  }, [id, page]);
-  useEffect(() => {
-    if (!operator || id) return;
-    let active = true;
-    const timer = setTimeout(() => {
-      saleProposalService
-        .customers(search)
-        .then((value) => {
-          if (active) setCustomers(value);
-        })
-        .catch((e) => {
-          if (active) setError(saleError(e));
-        });
-    }, 250);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [operator, id, search]);
+  }, [id, page, reloadKey]);
   const run = async (action: string) => {
     if (!item) return;
     setBusy(true);
@@ -107,109 +114,111 @@ export default function SaleProposalsPage() {
         expectedVersion: item.version,
         accepted,
         note,
+        ...(action === 'complete' ? { summaryFingerprint: item.previewFingerprint } : {}),
       });
       setItem(result);
       setAccepted(false);
       if (action === 'confirm' && result.orderPath) navigate(result.orderPath);
+      if (action === 'complete' && result.orderPath)
+        navigate(staffOrderPath(result.orderPath), {
+          state: { bookingOrdersReturnTo: staffBackPath, rentalOrdersReturnTo: '/rental-orders' },
+        });
     } catch (e) {
+      if (action === 'complete') setAccepted(false);
       setError(saleError(e));
     } finally {
       setBusy(false);
     }
   };
   const revision = item?.revisions.find((r) => r.version === item.version);
+  const summary = revision?.summary || item?.previewSummary;
+  const payload = revision?.payload || item?.payload;
+  const statusLabel = (status: string) =>
+    operator && status === 'sent' ? 'Chờ xử lý' : proposalLabels[status];
+  const returnTo = location.state?.proposalOrdersReturnTo;
+  const staffBackPath =
+    typeof returnTo === 'string' &&
+    (returnTo === '/workflow-bookings' || returnTo.startsWith('/workflow-bookings?'))
+      ? returnTo
+      : '/workflow-bookings?tab=proposals';
+  const remove = async () => {
+    if (!item || busy) return;
+    setDeleteOpen(false);
+    setBusy(true);
+    setError('');
+    try {
+      await saleProposalService.remove(item._id, item.version);
+      if (getSalePreparation()?.proposalId === item._id) stopSalePreparation();
+      navigate(staffBackPath, { replace: true });
+    } catch (e) {
+      setError(saleError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
-    <section aria-label="Yêu cầu đặt hộ" className="mx-auto w-full max-w-6xl space-y-6 p-4 sm:p-6">
-      <h1 className="text-2xl font-semibold">Yêu cầu đặt hộ</h1>
-      <p>
-        Sale chuẩn bị thông tin; khách xác nhận giá và điều khoản trước khi đặt dịch vụ chính thức.
-      </p>
-      {error && (
-        <p role="alert" className="text-destructive">
-          {error}
+    <section
+      aria-label="Yêu cầu đặt hộ"
+      className={embedded ? 'space-y-6' : 'mx-auto w-full max-w-6xl space-y-6 p-4 sm:p-6'}
+    >
+      {!embedded && <h1 className="text-2xl font-semibold">Yêu cầu đặt hộ</h1>}
+      {!embedded && (
+        <p>
+          {operator
+            ? 'Admin/Sale soạn, kiểm tra và tạo đơn đặt hộ cho khách hàng.'
+            : 'Theo dõi yêu cầu và đơn dịch vụ của bạn.'}
         </p>
+      )}
+      {error && (
+        <div role="alert" className="space-y-2 text-destructive">
+          <p>{error}</p>
+          {operator && id && (
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() => setReloadKey((value) => value + 1)}
+            >
+              Tải lại yêu cầu
+            </Button>
+          )}
+        </div>
       )}
       {!id && (
         <>
-          {operator && (
-            <section className="space-y-4 rounded-xl border p-4">
-              <h2 className="text-lg font-semibold">Soạn yêu cầu mới</h2>
-              <label className="block">
-                Tìm khách hàng
-                <Input
-                  value={search}
-                  maxLength={100}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Tên hoặc tên đăng nhập"
-                />
-              </label>
-              <label className="block">
-                Khách hàng
-                <select
-                  className="min-h-11 w-full rounded-md border bg-background px-3"
-                  aria-label="Khách hàng"
-                  value={client}
-                  onChange={(e) => setClient(e.target.value)}
-                >
-                  <option value="">Chọn tài khoản khách đang hoạt động</option>
-                  {customers.map((c) => (
-                    <option key={c._id} value={c._id}>
-                      {c.name} · {c.username}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block">
-                Dịch vụ
-                <select
-                  className="min-h-11 w-full rounded-md border bg-background px-3"
-                  aria-label="Dịch vụ"
-                  value={service}
-                  onChange={(e) => setService(e.target.value as ProposalService)}
-                >
-                  {Object.entries(proposalServiceLabels).map(([key, label]) => (
-                    <option key={key} value={key}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <Button
-                disabled={!client}
-                onClick={() => {
-                  const selected = customers.find((c) => c._id === client);
-                  if (user && selected) navigate(startSalePreparation(user, selected, service));
-                }}
-              >
-                Soạn yêu cầu
-              </Button>
-            </section>
-          )}
-          <div className="space-y-3">
+          {operator && !embedded && <CreateOrderButton />}
+          <div className="space-y-3" aria-busy={loading}>
+            {loading && <p role="status">Đang tải yêu cầu…</p>}
             {items.map((row) => (
               <Link
                 className="block rounded-xl border p-4 hover:bg-muted"
                 key={row._id}
                 to={`${operator ? '/sales/order-proposals' : '/account/order-proposals'}/${row._id}`}
+                state={
+                  operator ? { proposalOrdersReturnTo: '/workflow-bookings?' + params } : undefined
+                }
               >
                 <strong>
                   {proposalServiceLabels[row.serviceType]} · {row.clientName}
                 </strong>
                 <p>
-                  {proposalLabels[row.status]} · Phiên bản {row.version + 1}
+                  {statusLabel(row.status)} · Phiên bản {row.version + 1}
                 </p>
               </Link>
             ))}
-            {!items.length && <p>Chưa có yêu cầu đặt hộ.</p>}
+            {!loading && !error && !items.length && <p>Chưa có yêu cầu đặt hộ.</p>}
           </div>
           <div className="flex items-center gap-4">
-            <Button variant="outline" disabled={page === 1} onClick={() => setPage(page - 1)}>
+            <Button
+              variant="outline"
+              disabled={loading || page === 1}
+              onClick={() => setPage(page - 1)}
+            >
               Trang trước
             </Button>
             <span>Trang {page}</span>
             <Button
               variant="outline"
-              disabled={page * 20 >= total}
+              disabled={loading || page * 20 >= total}
               onClick={() => setPage(page + 1)}
             >
               Trang sau
@@ -221,7 +230,7 @@ export default function SaleProposalsPage() {
         <>
           <Link
             className="app-back-link"
-            to={operator ? '/sales/order-proposals' : '/account/order-proposals'}
+            to={operator ? staffBackPath : '/account/order-proposals'}
           >
             ← Danh sách yêu cầu
           </Link>
@@ -230,18 +239,14 @@ export default function SaleProposalsPage() {
               {proposalServiceLabels[item.serviceType]} · {item.clientName}
             </h2>
             <p>
-              {proposalLabels[item.status]} · Phiên bản {item.version + 1}
+              {statusLabel(item.status)} · Phiên bản {item.version + 1}
             </p>
-            {revision ? (
-              <ProposalReview
-                service={item.serviceType}
-                payload={revision.payload}
-                summary={revision.summary}
-              />
+            {summary && payload ? (
+              <ProposalReview service={item.serviceType} payload={payload} summary={summary} />
             ) : (
               <p>
-                Bản nháp chưa gửi. Chọn “Tiếp tục chỉnh sửa” để kiểm tra nội dung trước khi gửi
-                khách.
+                {item.previewError ||
+                  'Chọn “Tiếp tục chỉnh sửa” để hoàn thiện thông tin và kiểm tra giá trước khi tạo đơn.'}
               </p>
             )}
             {operator && item.status !== 'confirmed' && (
@@ -263,16 +268,43 @@ export default function SaleProposalsPage() {
                 >
                   Tiếp tục chỉnh sửa
                 </Button>
-                {item.status === 'draft' && (
-                  <Button disabled={busy} onClick={() => void run('send')}>
-                    Gửi khách xác nhận
-                  </Button>
-                )}
                 {!['withdrawn', 'confirmed'].includes(item.status) && (
                   <Button variant="outline" disabled={busy} onClick={() => void run('withdraw')}>
                     Thu hồi yêu cầu
                   </Button>
                 )}
+                <Button variant="destructive" disabled={busy} onClick={() => setDeleteOpen(true)}>
+                  Xóa yêu cầu
+                </Button>
+                <ConfirmDialog
+                  open={deleteOpen}
+                  onOpenChange={setDeleteOpen}
+                  title="Xóa yêu cầu đặt hộ?"
+                  message={`Xóa vĩnh viễn yêu cầu ${proposalServiceLabels[item.serviceType].toLowerCase()} của ${item.clientName} và các phiên bản đã lưu. Bạn không thể khôi phục yêu cầu sau khi xóa.`}
+                  confirmLabel="Xóa vĩnh viễn"
+                  cancelLabel="Giữ lại"
+                  onConfirm={() => void remove()}
+                />
+              </div>
+            )}
+            {operator && ['draft', 'sent', 'declined'].includes(item.status) && (
+              <div className="space-y-3 rounded-lg border p-4">
+                <label className="flex items-start gap-3">
+                  <input
+                    type="checkbox"
+                    checked={accepted}
+                    disabled={busy || !item.previewFingerprint}
+                    onChange={(event) => setAccepted(event.target.checked)}
+                  />
+                  Tôi đã kiểm tra thông tin, giá và điều khoản và xác nhận tạo đơn đặt hộ cho khách
+                  hàng.
+                </label>
+                <Button
+                  disabled={busy || !accepted || !item.previewFingerprint}
+                  onClick={() => void run('complete')}
+                >
+                  {busy ? 'Đang tạo đơn…' : 'Tạo đơn chính thức'}
+                </Button>
               </div>
             )}
             {!operator && item.status === 'sent' && (
@@ -306,23 +338,13 @@ export default function SaleProposalsPage() {
               </div>
             )}
             {item.status === 'confirmed' && item.orderPath && (
-              <Link
-                to={
-                  operator
-                    ? item.orderPath
-                        .replace('/account/bookings/', '/workflow-bookings/')
-                        .replace('/account/concept-orders/', '/concept-orders/')
-                        .replace('/account/rentals/', '/rental-orders/')
-                        .split('?')[0]
-                    : item.orderPath
-                }
-              >
+              <Link to={operator ? staffOrderPath(item.orderPath) : item.orderPath}>
                 Mở đơn chính thức →
               </Link>
             )}
           </section>
           <section className="space-y-3">
-            <h2 className="text-lg font-semibold">Lịch sử gửi</h2>
+            <h2 className="text-lg font-semibold">Lịch sử yêu cầu</h2>
             {item.revisions.map((r) => (
               <details className="rounded-xl border p-4" key={r.version}>
                 <summary>

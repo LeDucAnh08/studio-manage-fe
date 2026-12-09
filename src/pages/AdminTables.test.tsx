@@ -4,6 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import RentalListPage from './RentalListPage';
 import FeedbackPage from './FeedbackPage';
 import type { RentalOrder } from '../services/rentalService';
+vi.mock('../context/AuthContext', () => ({
+  useAuth: () => ({ user: { _id: 'admin', roles: [0] } }),
+}));
 
 const mocks = vi.hoisted(() => ({
   rentals: vi.fn(),

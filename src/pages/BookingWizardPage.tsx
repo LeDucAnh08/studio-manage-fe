@@ -46,6 +46,8 @@ import { validateText, validateCustomerContainer } from '@/utils/customerValidat
 import { useAuth } from '../context/AuthContext';
 import { safeBookingReturnTo } from '../utils/returnTo';
 import type { Package } from '../types';
+import AdminYearbookOrderForm from '../components/AdminYearbookOrderForm';
+import { Input as StaffInput } from '../components/ui';
 
 const VN_TIME_ZONE = 'Asia/Ho_Chi_Minh';
 const parseVietnamDateTime = (value: string) => new Date(`${value}:00+07:00`).getTime();
@@ -244,20 +246,29 @@ function StudentTable({
   errors = {},
   onChange,
   disabled,
+  staff = false,
 }: {
   students: (BookingStudentDraft & { rowNumber?: number })[];
   errors?: WizardErrors;
   onChange?: (index: number, key: keyof BookingStudentDraft, value: string) => void;
   disabled?: boolean;
+  staff?: boolean;
 }) {
+  const StudentInput = staff ? StaffInput : Input;
   return (
     <div
-      className="customer-wizard__student-scroll"
+      className={staff ? 'overflow-x-auto' : 'customer-wizard__student-scroll'}
       role="region"
       aria-label="Bảng thông tin học sinh"
       tabIndex={0}
     >
-      <table className="customer-wizard__student-table">
+      <table
+        className={
+          staff
+            ? 'w-full min-w-[950px] text-left text-sm [&_th]:p-2 [&_td]:p-2 [&_tr]:border-b'
+            : 'customer-wizard__student-table'
+        }
+      >
         <caption className="sr-only">
           Thông tin {students.length} học sinh, theo thứ tự từng hàng
         </caption>
@@ -286,7 +297,7 @@ function StudentTable({
                   <td key={key}>
                     {onChange ? (
                       <>
-                        <Input
+                        <StudentInput
                           id={id}
                           disabled={disabled}
                           aria-label={`${label} học sinh ${index + 1}`}
@@ -308,7 +319,13 @@ function StudentTable({
                           onChange={(event) => onChange(index, key, event.target.value)}
                         />
                         {error && (
-                          <p id={`${id}-error`} role="alert" className="customer-wizard__error">
+                          <p
+                            id={`${id}-error`}
+                            role="alert"
+                            className={
+                              staff ? 'text-xs text-destructive' : 'customer-wizard__error'
+                            }
+                          >
                             {error}
                           </p>
                         )}
@@ -345,8 +362,9 @@ function Field({
   );
 }
 
-export default function BookingWizardPage() {
+export default function BookingWizardPage({ staff = false }: { staff?: boolean }) {
   const { user } = useAuth();
+  const preparation = getSalePreparation();
   const wizardContainer = useRef<HTMLDivElement>(null);
   const studentFileInput = useRef<HTMLInputElement>(null);
   const [excelBusy, setExcelBusy] = useState(false);
@@ -358,7 +376,7 @@ export default function BookingWizardPage() {
   const [draft, setDraft] = useState(() =>
     getInitialDraft(
       user && (user.roles.includes(6) || getSalePreparation()) ? user._id : null,
-      user?.name,
+      staff ? preparation?.clientName : user?.name,
       {
         packageId: params.get('package')?.slice(0, 100) || '',
         source: params.get('source')?.slice(0, 40) || '',
@@ -453,6 +471,10 @@ export default function BookingWizardPage() {
 
   const updateDraft = (patch: Partial<BookingDraft>) => {
     setDraft((current) => ({ ...current, ...patch }));
+  };
+  const updateStartAt = (value: string) => {
+    updateDraft({ startAt: shootingHours && value ? `${value}T${DEFAULT_SHOOT_START}` : value });
+    setErrors((current) => ({ ...current, startAt: undefined, endAt: undefined }));
   };
   const importStudents = async (file: File) => {
     setExcelBusy(true);
@@ -608,7 +630,7 @@ export default function BookingWizardPage() {
   };
 
   const submit = async () => {
-    if (loadingPackages) return;
+    if (loadingPackages || submitting || (staff && excelBusy)) return;
     const validation = {
       ...validateStepOne(draft, packages),
       ...validateStepTwo(draft, !!shootingHours),
@@ -628,6 +650,14 @@ export default function BookingWizardPage() {
     if (!user) {
       if (returnTo) navigate('/login', { state: { from: returnTo } });
       else navigate('/login');
+      return;
+    }
+    const currentPreparation = getSalePreparation();
+    if (
+      staff &&
+      (currentPreparation?.serviceType !== 'yearbook' || currentPreparation.actorId !== user._id)
+    ) {
+      setSubmitError('Phiên soạn yêu cầu đã thay đổi. Vui lòng quay lại chọn khách hàng.');
       return;
     }
     if (!isClient) {
@@ -693,6 +723,71 @@ export default function BookingWizardPage() {
     draft.concept ? `Concept tham khảo: ${draft.concept}` : '',
     draft.itemId ? `Trang phục/phụ kiện tham khảo: ${draft.itemName || 'Trang phục đã chọn'}` : '',
   ].filter(Boolean);
+
+  if (staff)
+    return (
+      <div ref={wizardContainer}>
+        <AdminYearbookOrderForm
+          backTo={
+            typeof location.state?.bookingOrdersReturnTo === 'string' &&
+            (location.state.bookingOrdersReturnTo === '/workflow-bookings' ||
+              location.state.bookingOrdersReturnTo.startsWith('/workflow-bookings?'))
+              ? location.state.bookingOrdersReturnTo
+              : preparation?.proposalId
+                ? `/sales/order-proposals/${preparation.proposalId}`
+                : '/workflow-bookings'
+          }
+          clientName={preparation?.clientName || ''}
+          editing={!!preparation?.proposalId}
+          draft={draft}
+          packages={packages}
+          selectedPackage={selectedPackage}
+          loadingPackages={loadingPackages}
+          packageError={packageError}
+          errors={errors}
+          submitError={submitError}
+          submitting={submitting}
+          shootingHours={shootingHours}
+          minimumTime={minimumTime}
+          minimumShootDay={minimumShootDay}
+          packageAccepted={packageAccepted}
+          onPackageAccepted={(accepted) =>
+            updateDraft({ packageConsentKey: accepted ? packageConsentKey : undefined })
+          }
+          updateDraft={updateDraft}
+          onStartChange={updateStartAt}
+          onSubmit={() => void submit()}
+          onReloadPackages={loadPackages}
+          excelBusy={excelBusy}
+          excelError={excelError}
+          excelStatus={excelStatus}
+          onImportStudents={(file) => void importStudents(file)}
+          onDownloadTemplate={() => void downloadStudentTemplate()}
+          studentTable={
+            <StudentTable
+              staff
+              disabled={excelBusy}
+              students={Array.from(
+                { length: Math.min(1000, Math.max(0, Number(draft.members) || 0)) },
+                (_, index) => draft.students[index] ?? createStudentDraft(),
+              )}
+              errors={errors}
+              onChange={(index, key, value) => {
+                setDraft((current) => {
+                  const students = Array.from(
+                    { length: Math.max(current.students.length, index + 1) },
+                    (_, row) => current.students[row] ?? createStudentDraft(),
+                  );
+                  students[index] = { ...students[index], [key]: value };
+                  return { ...current, students };
+                });
+                setErrors((current) => ({ ...current, [`student-${index}-${key}`]: undefined }));
+              }}
+            />
+          }
+        />
+      </div>
+    );
 
   return (
     <div
@@ -1109,13 +1204,7 @@ export default function BookingWizardPage() {
                   min={shootingHours ? minimumShootDay : minimumTime}
                   value={shootingHours ? draft.startAt.slice(0, 10) : draft.startAt}
                   aria-invalid={!!errors.startAt}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    updateDraft({
-                      startAt: shootingHours && value ? `${value}T${DEFAULT_SHOOT_START}` : value,
-                    });
-                    setErrors((current) => ({ ...current, startAt: undefined, endAt: undefined }));
-                  }}
+                  onChange={(event) => updateStartAt(event.target.value)}
                 />
               </Field>
               <Field id="endAt" label="Ngày và giờ kết thúc mong muốn" error={errors.endAt}>

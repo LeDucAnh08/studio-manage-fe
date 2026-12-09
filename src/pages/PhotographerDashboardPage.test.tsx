@@ -62,6 +62,22 @@ beforeEach(() => {
   vi.mocked(photographerDashboardService.get).mockResolvedValue(fixture);
 });
 describe('photographer statistics', () => {
+  it('retains recent dashboard data on focus and refreshes once it is a minute old', async () => {
+    let now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      open();
+      const content = await screen.findByRole('button', { name: /Buổi chụp trong kỳ/ });
+      fireEvent(window, new Event('focus'));
+      expect(photographerDashboardService.get).toHaveBeenCalledOnce();
+      expect(screen.getByRole('button', { name: /Buổi chụp trong kỳ/ })).toBe(content);
+      now += 60001;
+      fireEvent(window, new Event('focus'));
+      await waitFor(() => expect(photographerDashboardService.get).toHaveBeenCalledTimes(2));
+    } finally {
+      clock.mockRestore();
+    }
+  });
   it('renders the approved six metrics, chart and priority queue without nearest shoots or busy-time sections', async () => {
     const { container } = open();
     await screen.findByRole('button', { name: /Buổi chụp trong kỳ/ });

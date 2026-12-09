@@ -77,7 +77,10 @@ export default function RentalDetailPage() {
   const staffReturnTo = location.state?.rentalOrdersReturnTo;
   const staffBackPath =
     typeof staffReturnTo === 'string' &&
-    (staffReturnTo === '/rental-orders' || staffReturnTo.startsWith('/rental-orders?'))
+    (staffReturnTo === '/rental-orders' ||
+      staffReturnTo.startsWith('/rental-orders?') ||
+      staffReturnTo === '/workflow-bookings' ||
+      staffReturnTo.startsWith('/workflow-bookings?'))
       ? staffReturnTo
       : '/rental-orders';
   const customerBackPath =

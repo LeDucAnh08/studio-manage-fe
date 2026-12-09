@@ -12,7 +12,7 @@ import { clearSalePreparationSession } from '../services/saleProposalService';
 import { authService } from '../services/authService';
 import { clearBookingDraft, reconcileBookingDraftAccount } from '../services/bookingDraft';
 import { clearRentalDraft, reconcileRentalDraft } from '../services/rentalDraft';
-import { endSession, SESSION_ENDED, tokenExpiresAt } from '../services/authSession';
+import { endSession, SESSION_ENDED, tokenAccountId, tokenExpiresAt } from '../services/authSession';
 
 interface AuthContextValue {
   user: User | null;
@@ -34,11 +34,15 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   );
 
   const generation = useRef(0);
+  const verifiedToken = useRef<string | null>(null);
+  const validatingToken = useRef<string | null>(null);
   const invalidatePending = useCallback(() => {
     generation.current++;
   }, []);
   const clearState = useCallback(() => {
     invalidatePending();
+    verifiedToken.current = null;
+    validatingToken.current = null;
     setToken(null);
     setUser(null);
     setIsBootstrapping(false);
@@ -48,6 +52,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     reconcileRentalDraft(res.user);
     localStorage.setItem('token', res.token);
     localStorage.setItem('user', JSON.stringify(res.user));
+    verifiedToken.current = res.token;
+    validatingToken.current = null;
     setToken(res.token);
     setUser(res.user);
     setIsBootstrapping(false);
@@ -59,8 +65,17 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         endSession(storedToken || undefined);
         return;
       }
+      if (!renew && validatingToken.current === storedToken) return;
       const request = ++generation.current;
-      setIsBootstrapping(true);
+      const previous = verifiedToken.current;
+      const sameAccount =
+        !renew &&
+        previous &&
+        tokenExpiresAt(previous) > Date.now() &&
+        tokenAccountId(previous) !== null &&
+        tokenAccountId(previous) === tokenAccountId(storedToken);
+      setIsBootstrapping(!sameAccount);
+      validatingToken.current = storedToken;
       try {
         const res = renew
           ? await authService.refresh()
@@ -69,6 +84,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           saveSession(res);
       } catch {
         if (request === generation.current) endSession(storedToken);
+      } finally {
+        if (request === generation.current) validatingToken.current = null;
       }
     },
     [saveSession],
@@ -93,6 +110,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     let timer: ReturnType<typeof setTimeout>;
     const check = () => {
       if (localStorage.getItem('token') !== token) {
+        if (tokenExpiresAt(token) <= Date.now()) setIsBootstrapping(true);
         void bootstrap(false);
         return;
       }

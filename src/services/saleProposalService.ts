@@ -11,6 +11,9 @@ export interface SaleProposal {
   status: string;
   payload?: Record<string, unknown>;
   editorState?: Record<string, unknown>;
+  previewSummary?: Record<string, unknown>;
+  previewFingerprint?: string | null;
+  previewError?: string;
   orderPath: string | null;
   updatedAt: string;
   revisions: {
@@ -38,6 +41,8 @@ export const saleProposalService = {
   create: (body: unknown) => api.post<{ data: SaleProposal }>(base, body).then((r) => r.data.data),
   action: (id: string, action: string, body: unknown) =>
     api.post<{ data: SaleProposal }>(`${base}/${id}/${action}`, body).then((r) => r.data.data),
+  remove: (id: string, expectedVersion: number) =>
+    api.delete(`${base}/${id}`, { data: { expectedVersion } }),
 };
 export const proposalLabels: Record<string, string> = {
   draft: 'Bản nháp',
@@ -56,20 +61,7 @@ export const saleError = (error: unknown) =>
   'Chưa xử lý được yêu cầu. Vui lòng thử lại.';
 const PREPARATION_KEY = 'yume.sale-preparation.v1';
 const draftKeys = ['yume.booking-draft.v4', 'yume-concept-draft-v1', 'yume.rental-draft.v1'];
-const preparationDraftKey = (context: { actorId: string; clientId: string; serviceType: string }) =>
-  `yume.sale-drafts.${context.actorId}.${context.clientId}.${context.serviceType}`;
-function rememberPreparationDraft() {
-  const context = getSalePreparation();
-  if (context)
-    sessionStorage.setItem(
-      preparationDraftKey(context),
-      JSON.stringify(
-        Object.fromEntries(
-          draftKeys.map((key) => [key, JSON.parse(sessionStorage.getItem(key) || 'null')]),
-        ),
-      ),
-    );
-}
+const legacyDraftKeys = ['yume.booking-draft.v1', 'yume.booking-draft.v2', 'yume.booking-draft.v3'];
 export function getSalePreparation(): {
   actorId: string;
   clientId: string;
@@ -97,13 +89,8 @@ export function startSalePreparation(
   serviceType: ProposalService,
   proposal?: SaleProposal,
 ) {
-  rememberPreparationDraft();
-  const cached = JSON.parse(
-    sessionStorage.getItem(
-      preparationDraftKey({ actorId: user._id, clientId: client._id, serviceType }),
-    ) || 'null',
-  ) as Record<string, unknown> | null;
-  const editorState = proposal?.editorState || cached;
+  clearSalePreparationSession();
+  const editorState = proposal?.editorState;
   for (const key of draftKeys) {
     sessionStorage.removeItem(key);
     if (editorState?.[key]) {
@@ -113,8 +100,7 @@ export function startSalePreparation(
       );
     }
   }
-  for (const key of ['yume.booking-draft.v1', 'yume.booking-draft.v2', 'yume.booking-draft.v3'])
-    sessionStorage.removeItem(key);
+  legacyDraftKeys.forEach((key) => sessionStorage.removeItem(key));
   sessionStorage.setItem(
     PREPARATION_KEY,
     JSON.stringify({
@@ -133,14 +119,21 @@ export function startSalePreparation(
       : '/concept-booking';
 }
 export const stopSalePreparation = () => {
-  rememberPreparationDraft();
-  sessionStorage.removeItem(PREPARATION_KEY);
+  clearSalePreparationSession();
 };
 export function clearSalePreparationSession() {
+  if (sessionStorage.getItem(PREPARATION_KEY))
+    [...draftKeys, ...legacyDraftKeys].forEach((key) => sessionStorage.removeItem(key));
   sessionStorage.removeItem(PREPARATION_KEY);
   Object.keys(sessionStorage)
     .filter((key) => key.startsWith('yume.sale-drafts.'))
     .forEach((key) => sessionStorage.removeItem(key));
+}
+// A preparation belongs to this document. A new load must not resume an abandoned form.
+try {
+  clearSalePreparationSession();
+} catch {
+  // Keep the application available when browser storage is disabled.
 }
 export async function savePreparedProposal(serviceType: ProposalService, payload: unknown) {
   const context = getSalePreparation();

@@ -30,6 +30,15 @@ vi.mock('../atoms', () => ({ Logo: () => <span aria-hidden="true" /> }));
 
 describe('Sidebar navigation', () => {
   const scrollIntoView = vi.fn();
+  it('keeps rental details active under the separate rental menu', () => {
+    render(
+      <MemoryRouter initialEntries={['/rental-orders/rental-1']}>
+        <Sidebar isOpen={false} onClose={vi.fn()} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole('link', { name: 'Đơn thuê' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Đơn chụp ảnh' })).not.toHaveAttribute('aria-current');
+  });
 
   beforeEach(() => {
     mocks.dispatch.mockClear();

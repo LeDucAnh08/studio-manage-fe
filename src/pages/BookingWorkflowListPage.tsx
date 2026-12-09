@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { Badge, Button, DataTable, PageHeader, type Column } from '@/components/ui';
 import {
   bookingOrderStageLabels,
@@ -12,6 +12,8 @@ import { useShootWindowRefresh } from '../components/customer/useShootWindowRefr
 import PhotographerOrdersPage from './PhotographerOrdersPage';
 import { isPersonalPhotographer } from '../utils/staffRole';
 import { shootOrdersService, type ShootOrderSummary } from '../services/shootOrdersService';
+import SaleProposalsPage from './SaleProposalsPage';
+import CreateOrderButton from '../components/CreateOrderButton';
 
 const money = (amount: number) => amount.toLocaleString('vi-VN') + ' đ';
 const progressLabels: Record<string, string> = {
@@ -26,7 +28,7 @@ const errorText = (error: unknown) =>
   (error as { response?: { data?: { message?: string } } }).response?.data?.message ||
   'Không tải được danh sách đơn chụp ảnh. Vui lòng thử lại.';
 
-function StaffBookingWorkflowListPage() {
+function StaffBookingWorkflowListPage({ embedded = false }: { embedded?: boolean }) {
   const now = useCurrentTime();
   const { user } = useAuth();
   const [items, setItems] = useState<ShootOrderSummary[]>([]);
@@ -225,24 +227,26 @@ function StaffBookingWorkflowListPage() {
   ];
   return (
     <section className="space-y-6 min-w-0">
-      <PageHeader
-        as="h1"
-        title="Đơn chụp ảnh"
-        description={
-          isPhotographer
-            ? 'Chăm sóc đơn được giao, theo dõi lịch và tiến độ bàn giao.'
-            : 'Xử lý yêu cầu, phân công ekip và theo dõi lịch chụp, thanh toán, bàn giao.'
-        }
-        action={
-          <Button
-            variant="outline"
-            onClick={() => setReloadKey((value) => value + 1)}
-            disabled={loading}
-          >
-            Tải lại
-          </Button>
-        }
-      />
+      {!embedded && (
+        <PageHeader
+          as="h1"
+          title="Đơn chụp ảnh"
+          description={
+            isPhotographer
+              ? 'Chăm sóc đơn được giao, theo dõi lịch và tiến độ bàn giao.'
+              : 'Xử lý yêu cầu, phân công ekip và theo dõi lịch chụp, thanh toán, bàn giao.'
+          }
+          action={
+            <Button
+              variant="outline"
+              onClick={() => setReloadKey((value) => value + 1)}
+              disabled={loading}
+            >
+              Tải lại
+            </Button>
+          }
+        />
+      )}
       <div className="staff-toolbar flex flex-wrap gap-4 rounded-lg border bg-card p-4">
         <label className="flex flex-wrap items-center gap-3 text-sm font-medium">
           Loại đơn chụp
@@ -328,9 +332,74 @@ function StaffBookingWorkflowListPage() {
 
 export default function BookingWorkflowListPage() {
   const { user } = useAuth();
-  return isPersonalPhotographer(user) ? (
-    <PhotographerOrdersPage />
-  ) : (
-    <StaffBookingWorkflowListPage />
+  const location = useLocation();
+  const [params] = useSearchParams();
+  const [reloadKey, setReloadKey] = useState(0);
+  if (isPersonalPhotographer(user)) return <PhotographerOrdersPage />;
+  const operator = !!user?.roles.some((role) => [0, 1, 7].includes(role));
+  if (!operator) return <StaffBookingWorkflowListPage />;
+  if (params.get('service') === 'rental') {
+    const rentalParams = new URLSearchParams(params);
+    rentalParams.delete('service');
+    return (
+      <Navigate
+        replace
+        to={{ pathname: '/rental-orders', search: rentalParams.toString(), hash: location.hash }}
+        state={location.state}
+      />
+    );
+  }
+  const activeTab = params.get('tab') === 'proposals' ? 'proposals' : 'shoots';
+  return (
+    <section className="min-w-0 space-y-6">
+      <PageHeader
+        as="h1"
+        title="Đơn chụp ảnh"
+        description="Quản lý đơn chụp và yêu cầu đặt hộ."
+        action={
+          <div className="flex flex-wrap gap-3">
+            <Button variant="outline" onClick={() => setReloadKey((value) => value + 1)}>
+              Tải lại
+            </Button>
+            <CreateOrderButton />
+          </div>
+        }
+      />
+      <nav aria-label="Danh sách đơn" className="flex flex-wrap gap-2 border-b pb-3">
+        {(
+          [
+            ['shoots', 'Đơn chụp', '/workflow-bookings'],
+            ['proposals', 'Yêu cầu đặt hộ', '/workflow-bookings?tab=proposals'],
+          ] as const
+        ).map(([tab, label, to]) => (
+          <Button asChild key={tab} variant={activeTab === tab ? 'default' : 'outline'}>
+            <Link to={to} aria-current={activeTab === tab ? 'page' : undefined}>
+              {label}
+            </Link>
+          </Button>
+        ))}
+      </nav>
+      <div key={reloadKey}>
+        {activeTab === 'proposals' ? (
+          <SaleProposalsPage embedded />
+        ) : (
+          <StaffBookingWorkflowListPage embedded />
+        )}
+      </div>
+    </section>
+  );
+}
+
+export function OrdersListRedirect() {
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  params.delete('service');
+  params.set('tab', 'proposals');
+  return (
+    <Navigate
+      replace
+      to={{ pathname: '/workflow-bookings', search: '?' + params, hash: location.hash }}
+      state={location.state}
+    />
   );
 }

@@ -146,7 +146,12 @@ const Sidebar = ({ isOpen, onClose, triggerRef }: SidebarProps) => {
         </div>
       );
     }
-    if (item.to === '/workflow-bookings' && location.pathname.startsWith('/concept-orders/')) {
+    if (
+      item.to === '/workflow-bookings' &&
+      ['/concept-orders/', '/sales/order-proposals/', '/sales/prepare/yearbook'].some((path) =>
+        location.pathname.startsWith(path),
+      )
+    ) {
       return (
         <Link
           key={item.to}

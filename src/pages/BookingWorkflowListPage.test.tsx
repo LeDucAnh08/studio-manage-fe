@@ -1,7 +1,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import BookingWorkflowListPage from './BookingWorkflowListPage';
+import BookingWorkflowListPage, { OrdersListRedirect } from './BookingWorkflowListPage';
+import { rentalService, type RentalOrder } from '../services/rentalService';
+import RentalListPage from './RentalListPage';
+import { saleProposalService } from '../services/saleProposalService';
 import { shootOrdersService, type ShootOrderSummary } from '../services/shootOrdersService';
 import ConceptOrdersPage from './ConceptOrdersPage';
 import { photographerOrdersService } from '../services/photographerOrdersService';
@@ -51,6 +54,11 @@ function open(path = '/workflow-bookings') {
         <Route path="/workflow-bookings/:id" element={<p>Chi tiết đơn</p>} />
         <Route path="/concept-orders/:id" element={<p>Chi tiết concept</p>} />
         <Route path="/concept-orders" element={<ConceptOrdersPage />} />
+        <Route path="/rental-orders" element={<RentalListPage />} />
+        <Route path="/rental-orders/:id" element={<p>Chi tiết thuê</p>} />
+        <Route path="/sales/order-proposals" element={<OrdersListRedirect />} />
+        <Route path="/sales/order-proposals/:id" element={<p>Chi tiết yêu cầu</p>} />
+        <Route path="/rental/start" element={<p>Soạn đơn thuê</p>} />
       </Routes>
     </MemoryRouter>,
   );
@@ -204,6 +212,8 @@ describe('unified photography workspace', () => {
     expect(screen.queryByText('Lịch bận của tôi')).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Thông báo yêu cầu' })).not.toBeInTheDocument();
     expect(screen.queryByText('Quản lý lịch bận của thợ')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Tạo đơn' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Danh sách đơn' })).not.toBeInTheDocument();
   });
   it('labels automatically cancelled intake as cancelled rather than waiting for review', async () => {
     vi.mocked(shootOrdersService.list).mockResolvedValue(
@@ -246,5 +256,93 @@ describe('unified photography workspace', () => {
     expect(screen.getAllByRole('option')).toHaveLength(13);
     expect(screen.queryByRole('option', { name: 'Đang xử lý' })).not.toBeInTheDocument();
     expect(shootOrdersService.list).toHaveBeenLastCalledWith(1, 20, 'awaiting_confirmation', '');
+  });
+  it('redirects the former rental tab to its separate list and preserves the filtered return path', async () => {
+    vi.spyOn(rentalService, 'list').mockResolvedValue({
+      data: [
+        {
+          _id: 'rental-1',
+          contactName: 'Khách thuê',
+          status: 'confirmed',
+          requestedLines: [],
+          requestedReceiveDate: '2027-01-01',
+          requestedReturnDate: '2027-01-02',
+          updatedAt: '2026-12-08',
+          quote: null,
+        } as unknown as RentalOrder,
+      ],
+      pagination: { total: 60 },
+    });
+    open('/workflow-bookings?service=rental&view=ready_for_pickup&page=2#list');
+    await screen.findByRole('link', { name: 'Khách thuê' });
+    expect(rentalService.list).toHaveBeenCalledWith(2, 'ready_for_pickup');
+    expect(shootOrdersService.list).not.toHaveBeenCalled();
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('link', { name: 'Khách thuê' }));
+    expect(screen.getByTestId('location')).toHaveTextContent(
+      'rentalOrdersReturnTo":"/rental-orders?view=ready_for_pickup&page=2',
+    );
+  });
+  it('opens proposals in the shared workspace and retains their page on detail navigation', async () => {
+    vi.spyOn(saleProposalService, 'list').mockResolvedValue({
+      data: [
+        {
+          _id: 'proposal-1',
+          clientId: 'client-1',
+          clientName: 'Khách đặt hộ',
+          serviceType: 'rental',
+          status: 'sent',
+          version: 0,
+          revisions: [],
+          orderPath: null,
+          updatedAt: '2026-12-08',
+        },
+      ],
+      pagination: { total: 60 },
+    });
+    open('/sales/order-proposals?page=2');
+    await screen.findByRole('link', { name: /Thuê trang phục · Khách đặt hộ/ });
+    expect(saleProposalService.list).toHaveBeenCalledWith(2);
+    expect(screen.getAllByRole('button', { name: 'Tạo đơn' })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('link', { name: /Thuê trang phục · Khách đặt hộ/ }));
+    expect(screen.getByTestId('location')).toHaveTextContent(
+      'proposalOrdersReturnTo":"/workflow-bookings?page=2&tab=proposals',
+    );
+  });
+  it('uses the rental list create button to select a customer and prepare a rental request', async () => {
+    vi.spyOn(rentalService, 'list').mockResolvedValue({ data: [], pagination: { total: 0 } });
+    vi.spyOn(saleProposalService, 'customers').mockResolvedValue([
+      { _id: 'client-1', name: 'Khách mới', username: 'khachmoi' },
+    ]);
+    const create = vi.spyOn(saleProposalService, 'create');
+    open('/rental-orders');
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo đơn' }));
+    await screen.findByRole('option', { name: 'Khách mới · khachmoi' });
+    fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Vui lòng chọn tài khoản khách hàng',
+    );
+    fireEvent.change(screen.getByRole('combobox', { name: 'Khách hàng' }), {
+      target: { value: 'client-1' },
+    });
+    expect(screen.queryByRole('combobox', { name: 'Dịch vụ' })).not.toBeInTheDocument();
+    expect(screen.getByText('Dịch vụ · Thuê trang phục')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục' }));
+    expect(await screen.findByText('Soạn đơn thuê')).toBeInTheDocument();
+    expect(JSON.parse(sessionStorage.getItem('yume.sale-preparation.v1') || '{}')).toMatchObject({
+      actorId: 'admin',
+      clientId: 'client-1',
+      serviceType: 'rental',
+    });
+    expect(create).not.toHaveBeenCalled();
+  });
+  it('offers photography services in the photography create dialog', async () => {
+    vi.spyOn(saleProposalService, 'customers').mockResolvedValue([]);
+    open();
+    expect(screen.queryByRole('link', { name: 'Đơn thuê' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo đơn' }));
+    expect(screen.getByRole('option', { name: 'Chụp kỉ yếu' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Chụp concept' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Thuê trang phục' })).not.toBeInTheDocument();
   });
 });

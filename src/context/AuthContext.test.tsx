@@ -11,8 +11,8 @@ vi.mock('../services/authService', () => ({
   authService: { refresh: vi.fn(), login: vi.fn(), getMe: vi.fn() },
 }));
 const user = { _id: 'client-one', username: 'customer', roles: [6], name: 'Khách' } as User;
-const token = (seconds = 3600) =>
-  `header.${btoa(JSON.stringify({ exp: Date.now() / 1000 + seconds }))}.signature`;
+const token = (seconds = 3600, id = 'client-one') =>
+  `header.${btoa(JSON.stringify({ id, exp: Date.now() / 1000 + seconds }))}.signature`;
 function Login() {
   const location = useLocation();
   return <h1>Đăng nhập {location.state?.from}</h1>;
@@ -52,6 +52,7 @@ describe('Session lifecycle', () => {
     localStorage.clear();
     sessionStorage.clear();
     vi.mocked(authService.refresh).mockReset();
+    vi.mocked(authService.getMe).mockReset();
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -147,5 +148,84 @@ describe('Session lifecycle', () => {
     expect(await screen.findByRole('heading', { name: /Đăng nhập/ })).toBeInTheDocument();
     expect(screen.queryByText('Nội dung riêng')).not.toBeInTheDocument();
     expect(localStorage.getItem('token')).toBeNull();
+  });
+  it('keeps protected content mounted during same-account token rotation and deduplicates focus checks', async () => {
+    localStorage.setItem('token', token());
+    vi.mocked(authService.refresh).mockResolvedValue({ user, token: token() });
+    let resolve!: (value: User) => void;
+    vi.mocked(authService.getMe).mockReturnValue(
+      new Promise((done) => {
+        resolve = done;
+      }),
+    );
+    open();
+    const content = await screen.findByText('Nội dung riêng');
+    act(() => {
+      localStorage.setItem('token', token(7200));
+      window.dispatchEvent(new StorageEvent('storage', { key: 'token' }));
+      window.dispatchEvent(new Event('focus'));
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(screen.getByText('Nội dung riêng')).toBe(content);
+    expect(authService.getMe).toHaveBeenCalledOnce();
+    await act(async () => resolve(user));
+    expect(screen.getByText('Nội dung riêng')).toBe(content);
+  });
+  it('hides the previous account while validating a different account from another tab', async () => {
+    localStorage.setItem('token', token());
+    vi.mocked(authService.refresh).mockResolvedValue({ user, token: token() });
+    let resolve!: (value: User) => void;
+    vi.mocked(authService.getMe).mockReturnValue(
+      new Promise((done) => {
+        resolve = done;
+      }),
+    );
+    open();
+    await screen.findByText('Nội dung riêng');
+    act(() => {
+      localStorage.setItem('token', token(7200, 'client-two'));
+      window.dispatchEvent(new StorageEvent('storage', { key: 'token' }));
+    });
+    expect(screen.queryByText('Nội dung riêng')).not.toBeInTheDocument();
+    await act(async () => resolve({ ...user, _id: 'client-two', name: 'Khách khác' }));
+    expect(screen.getByText('Khách khác')).toBeInTheDocument();
+  });
+  it('locks the mounted page if same-account revalidation is rejected', async () => {
+    localStorage.setItem('token', token());
+    vi.mocked(authService.refresh).mockResolvedValue({ user, token: token() });
+    vi.mocked(authService.getMe).mockRejectedValue(new Error('Session revoked'));
+    open();
+    await screen.findByText('Nội dung riêng');
+    await act(async () => {
+      localStorage.setItem('token', token(7200));
+      window.dispatchEvent(new StorageEvent('storage', { key: 'token' }));
+    });
+    expect(screen.queryByText('Nội dung riêng')).not.toBeInTheDocument();
+    expect(localStorage.getItem('token')).toBeNull();
+  });
+  it('hides expired verified content while a rotated token is still being validated', async () => {
+    vi.useFakeTimers();
+    localStorage.setItem('token', token(5));
+    vi.mocked(authService.refresh).mockResolvedValue({ user, token: token(5) });
+    let resolve!: (value: User) => void;
+    vi.mocked(authService.getMe).mockReturnValue(
+      new Promise((done) => {
+        resolve = done;
+      }),
+    );
+    open();
+    await act(async () => {});
+    expect(screen.getByText('Nội dung riêng')).toBeInTheDocument();
+    act(() => {
+      localStorage.setItem('token', token(7200));
+      window.dispatchEvent(new StorageEvent('storage', { key: 'token' }));
+    });
+    expect(screen.getByText('Nội dung riêng')).toBeInTheDocument();
+    await act(async () => {
+      vi.advanceTimersByTime(5001);
+    });
+    expect(screen.queryByText('Nội dung riêng')).not.toBeInTheDocument();
+    await act(async () => resolve(user));
+    expect(screen.getByText('Nội dung riêng')).toBeInTheDocument();
   });
 });

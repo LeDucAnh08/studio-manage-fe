@@ -10,6 +10,16 @@ export function tokenExpiresAt(token: string): number {
   }
 }
 
+// This identity hint only keeps an already verified session mounted during revalidation.
+export function tokenAccountId(token: string): string | null {
+  try {
+    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return typeof payload.id === 'string' && payload.id ? payload.id : null;
+  } catch {
+    return null;
+  }
+}
+
 export function endSession(expectedToken?: string) {
   if (expectedToken && localStorage.getItem('token') !== expectedToken) return;
   localStorage.removeItem('token');

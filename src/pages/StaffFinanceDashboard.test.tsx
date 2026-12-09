@@ -252,6 +252,22 @@ beforeEach(() => {
 });
 
 describe('Dashboard, finance and reports rollout', () => {
+  it('retains recent admin dashboard data when switching tabs', async () => {
+    let now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      renderPage(<DashboardPage />);
+      await screen.findByRole('heading', { level: 1, name: 'Tổng quan studio' });
+      fireEvent(document, new Event('visibilitychange'));
+      fireEvent(document, new Event('visibilitychange'));
+      expect(mocks.stats).toHaveBeenCalledOnce();
+      now += 60001;
+      fireEvent(document, new Event('visibilitychange'));
+      await waitFor(() => expect(mocks.stats).toHaveBeenCalledTimes(2));
+    } finally {
+      clock.mockRestore();
+    }
+  });
   it('shows the approved receipts-only admin dashboard and same-period user growth', async () => {
     const media = vi.spyOn(window, 'matchMedia').mockReturnValue({
       matches: true,

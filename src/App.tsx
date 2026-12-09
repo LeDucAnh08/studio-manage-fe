@@ -56,6 +56,18 @@ import ConceptOrderPage from './pages/ConceptOrderPage';
 import ConceptDeliveryPage from './pages/ConceptDeliveryPage';
 import { GuestConceptAlbumPage } from './pages/ConceptAlbumPanel';
 import { isPersonalPhotographer } from './utils/staffRole';
+import BookingWizardPage from './pages/BookingWizardPage';
+import { getSalePreparation } from './services/saleProposalService';
+
+function StaffYearbookEntry() {
+  const { user } = useAuth();
+  const preparation = getSalePreparation();
+  return preparation?.serviceType === 'yearbook' && preparation.actorId === user?._id ? (
+    <BookingWizardPage staff />
+  ) : (
+    <Navigate to="/workflow-bookings?create=1" replace />
+  );
+}
 
 function PageTitleManager() {
   usePageTitle();
@@ -233,14 +245,6 @@ function App() {
                   }
                 />
                 <Route element={<CustomerScope />}>
-                  <Route
-                    path="/sales/prepare/yearbook"
-                    element={
-                      <ProtectedRoute allowedRoles={[0, 1, 7]}>
-                        <NewBookingPage />
-                      </ProtectedRoute>
-                    }
-                  />
                   <Route path="/login" element={<LoginPage />} />
                   <Route
                     path="/register"
@@ -376,6 +380,14 @@ function App() {
                     }
                   >
                     {[...navItems, ...adminItems].map(renderRouteItem)}
+                    <Route
+                      path="sales/prepare/yearbook"
+                      element={
+                        <ProtectedRoute allowedRoles={[0, 1, 7]}>
+                          <StaffYearbookEntry />
+                        </ProtectedRoute>
+                      }
+                    />
                     <Route
                       path="sales/order-proposals/:id"
                       element={

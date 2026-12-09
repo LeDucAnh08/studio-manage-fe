@@ -50,6 +50,7 @@ const EXTRA_ROUTES: FlatRoute[] = [
   { path: '/staff-register', label: 'Yêu cầu tài khoản nhân sự' },
   { path: '/account/bookings', label: 'Dịch vụ của tôi' },
   { path: '/account/bookings/new', label: 'Chụp kỉ yếu' },
+  { path: '/sales/prepare/yearbook', label: 'Tạo đơn chụp kỉ yếu' },
   { path: '/account/bookings/:id', label: 'Chi tiết dịch vụ' },
   { path: '/account/rentals', label: 'Dịch vụ của tôi' },
   { path: '/account/rentals/:id', label: 'Chi tiết đơn thuê' },

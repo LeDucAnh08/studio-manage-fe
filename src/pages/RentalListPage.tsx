@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Badge, Button, DataTable, PageHeader, type Column } from '@/components/ui';
+import CreateOrderButton from '../components/CreateOrderButton';
 import {
   rentalService,
   rentalLabels,
@@ -154,13 +155,16 @@ export default function RentalListPage() {
         title="Quản lý đơn thuê"
         description="Theo dõi giữ hàng, giao nhận và đối soát tiền."
         action={
-          <Button
-            variant="outline"
-            disabled={loading}
-            onClick={() => setRetry((value) => value + 1)}
-          >
-            Tải lại
-          </Button>
+          <div className="flex flex-wrap gap-3">
+            <Button
+              variant="outline"
+              disabled={loading}
+              onClick={() => setRetry((value) => value + 1)}
+            >
+              Tải lại
+            </Button>
+            <CreateOrderButton rentalOnly />
+          </div>
         }
       />
       <div className="staff-toolbar rounded-lg border bg-card p-4">
