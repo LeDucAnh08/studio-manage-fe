@@ -4,7 +4,6 @@ import { ArrowRight } from 'lucide-react';
 import { CustomerButton } from './CustomerButton';
 import { CustomerPrice } from './CustomerPrice';
 import { CustomerOrdersWorkspace } from './CustomerOrdersWorkspace';
-import { CustomerOrderThumbnail } from './CustomerOrderThumbnail';
 import { RentalOrderProgress } from './RentalOrderProgress';
 import { vietnamDisplayDate as day } from '../../utils/vietnamCalendarDate';
 import {
@@ -19,13 +18,12 @@ import {
 const linesFor = (order: RentalOrder) => order.quote?.lines ?? order.requestedLines;
 const titleFor = (order: RentalOrder) => {
   const lines = linesFor(order);
-  return `${lines[0]?.name || 'Yêu cầu thuê trang phục'}${lines.length > 1 ? ` + ${lines.length - 1} mẫu` : ''}`;
+  return `${new Set(lines.map((line) => line.costumeId)).size} mẫu trang phục · ${lines.reduce((sum, line) => sum + line.quantity, 0)} món`;
 };
 
 function RentalPreview({ order }: { order: RentalOrder }) {
   const awaitingDeposit = order.autoCheckout && order.status === 'awaiting_deposit';
   const location = useLocation();
-  const lines = linesFor(order);
   const terminal = ['cancelled', 'rejected', 'expired'].includes(order.status);
   const completed = order.status === 'completed';
   const accepted = !!order.quote?.acceptedAt;
@@ -52,9 +50,7 @@ function RentalPreview({ order }: { order: RentalOrder }) {
             {rentalLabels[order.status] || order.status}
           </span>
         </div>
-        <p className="customer-orders-workspace__muted">
-          {order.contactName} · {lines.reduce((sum, line) => sum + line.quantity, 0)} món
-        </p>
+        <p className="customer-orders-workspace__muted">{order.contactName}</p>
       </header>
       <dl className="customer-orders-preview__schedule">
         <div>
@@ -163,6 +159,7 @@ export function CustomerRentalOrders() {
       {items.map((item) => (
         <li key={item._id}>
           <button
+            className="customer-orders-list__item--text"
             type="button"
             aria-pressed={selected?._id === item._id}
             aria-controls="selected-order-panel"
@@ -176,7 +173,6 @@ export function CustomerRentalOrders() {
               )
             }
           >
-            <CustomerOrderThumbnail src={item.thumbnailUrl} service="rental" />
             <span className="customer-orders-list__item-heading">
               <span>{titleFor(item)}</span>
               <span
@@ -185,10 +181,7 @@ export function CustomerRentalOrders() {
                 {rentalLabels[item.status] || item.status}
               </span>
             </span>
-            <span className="customer-orders-workspace__muted">
-              {item.contactName} · {linesFor(item).reduce((sum, line) => sum + line.quantity, 0)}{' '}
-              món
-            </span>
+            <span className="customer-orders-workspace__muted">{item.contactName}</span>
             <span className="customer-orders-workspace__muted">
               {day(item.quote?.receiveDate || item.requestedReceiveDate)} –{' '}
               {day(item.quote?.returnDate || item.requestedReturnDate)}

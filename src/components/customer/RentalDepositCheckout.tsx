@@ -25,6 +25,12 @@ export function RentalDepositCheckout({
   const quote = order.quote;
   const advance = quote?.depositKind === 'advance';
   const lines = quote?.lines || order.requestedLines;
+  const groupedItems = new Map<string, { name: string; details: string[] }>();
+  for (const line of lines) {
+    const item = groupedItems.get(line.costumeId) || { name: line.name, details: [] };
+    item.details.push(`Cỡ ${line.size} · ${line.quantity} bộ`);
+    groupedItems.set(line.costumeId, item);
+  }
   const fee = quote?.fee ?? 0;
   const deposit = quote?.deposit ?? order.depositPayment?.depositRequired ?? 0;
   const payment = balance ? order.balancePayment : order.depositPayment;
@@ -38,11 +44,9 @@ export function RentalDepositCheckout({
       service="rental"
       purpose={balance ? 'balance' : undefined}
       orderId={order._id}
-      title={lines.map((line) => line.name).join(', ')}
-      description={
-        lines.map((line) => `${line.quantity} bộ · Cỡ ${line.size}`).join(' / ') +
-        (quote?.rentalDays ? ` · ${quote.rentalDays} ngày thuê` : '')
-      }
+      title="Trang phục thuê"
+      summaryItems={Array.from(groupedItems.values())}
+      description={quote?.rentalDays ? `${quote.rentalDays} ngày thuê` : ''}
       fields={[
         ['Ngày nhận', rentalDate(quote?.receiveDate || order.requestedReceiveDate)],
         ['Ngày trả', rentalDate(quote?.returnDate || order.requestedReturnDate)],

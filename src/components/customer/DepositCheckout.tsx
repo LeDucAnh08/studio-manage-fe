@@ -39,6 +39,7 @@ export interface DepositCheckoutProps {
   orderId: string;
   title: string;
   description: string;
+  summaryItems?: Array<{ name: string; details: string[] }>;
   fields: Array<[string, string]>;
   total: number;
   totalLabel: string;
@@ -395,7 +396,7 @@ export function DepositCheckout(props: DepositCheckoutProps) {
                             disabled={simulating || !!simulationMessage}
                             onClick={() => void simulate()}
                           >
-                            {simulating ? 'Đang xử lý…' : 'Thanh toán'}
+                            {simulating ? 'Đang xử lý…' : 'Giả lập thanh toán'}
                           </button>
                           {simulationMessage && <p role="status">{simulationMessage}</p>}
                           {simulationError && <p role="alert">{simulationError}</p>}
@@ -538,6 +539,18 @@ export function DepositCheckout(props: DepositCheckoutProps) {
               </span>
             </div>
             <h2 id={summaryId}>{props.title}</h2>
+            {props.summaryItems && (
+              <ul className="summary-items">
+                {props.summaryItems.map((item, index) => (
+                  <li key={index}>
+                    <strong>{item.name}</strong>
+                    {item.details.map((detail, detailIndex) => (
+                      <span key={detailIndex}>{detail}</span>
+                    ))}
+                  </li>
+                ))}
+              </ul>
+            )}
             <p className="summary-description">{props.description}</p>
             <dl className="order-facts">
               {props.fields.map(([label, value]) => (

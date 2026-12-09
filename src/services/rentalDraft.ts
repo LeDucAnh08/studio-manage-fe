@@ -2,7 +2,7 @@ import type { User } from '../types';
 import type { RentalOrder, RentalRequest } from './rentalService';
 import { vietnamCalendarDate } from '../utils/vietnamCalendarDate';
 export type RentalDraft = Omit<RentalRequest, 'lines'> & {
-  lines: Array<{ costumeId: string; size: string; quantity: string }>;
+  lines: Array<{ costumeId: string; name?: string; size: string; quantity: string }>;
   preview: boolean;
   ownerId: string | null;
   requestKey?: string;
@@ -27,6 +27,7 @@ export const rentalDraftFromOrder = (order: RentalOrder, ownerId: string): Renta
   returnDate: vietnamCalendarDate(order.quote?.returnDate || order.requestedReturnDate),
   lines: (order.quote?.lines || order.requestedLines).map((line) => ({
     costumeId: line.costumeId,
+    name: line.name,
     size: line.size,
     quantity: String(line.quantity),
   })),

@@ -283,31 +283,35 @@ describe('unified photography workspace', () => {
       'rentalOrdersReturnTo":"/rental-orders?view=ready_for_pickup&page=2',
     );
   });
-  it('opens proposals in the shared workspace and retains their page on detail navigation', async () => {
-    vi.spyOn(saleProposalService, 'list').mockResolvedValue({
-      data: [
-        {
-          _id: 'proposal-1',
-          clientId: 'client-1',
-          clientName: 'Khách đặt hộ',
-          serviceType: 'rental',
-          status: 'sent',
-          version: 0,
-          revisions: [],
-          orderPath: null,
-          updatedAt: '2026-12-08',
-        },
-      ],
-      pagination: { total: 60 },
-    });
-    open('/sales/order-proposals?page=2');
-    await screen.findByRole('link', { name: /Thuê trang phục · Khách đặt hộ/ });
-    expect(saleProposalService.list).toHaveBeenCalledWith(2);
-    expect(screen.getAllByRole('button', { name: 'Tạo đơn' })).toHaveLength(1);
-    fireEvent.click(screen.getByRole('link', { name: /Thuê trang phục · Khách đặt hộ/ }));
+  it.each([0, 1, 7])('removes assisted booking controls for operator role %s', async (role) => {
+    auth.user = { _id: 'operator', roles: [role] };
+    const proposals = vi.spyOn(saleProposalService, 'list');
+    open('/workflow-bookings?tab=proposals&service=concept&view=editing&page=2#create');
+    await screen.findByRole('link', { name: '12A1' });
+    expect(screen.queryByRole('link', { name: 'Yêu cầu đặt hộ' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Tạo đơn' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Danh sách đơn' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tải lại' })).toBeInTheDocument();
+    expect(proposals).not.toHaveBeenCalled();
+    expect(shootOrdersService.list).toHaveBeenLastCalledWith(2, 20, 'editing', 'concept');
     expect(screen.getByTestId('location')).toHaveTextContent(
-      'proposalOrdersReturnTo":"/workflow-bookings?page=2&tab=proposals',
+      '/workflow-bookings?service=concept&view=editing&page=2',
     );
+    expect(screen.getByTestId('location')).not.toHaveTextContent('tab=proposals');
+    fireEvent.click(screen.getByRole('link', { name: '12A1' }));
+    expect(screen.getByTestId('location')).toHaveTextContent(
+      'bookingOrdersReturnTo":"/workflow-bookings?service=concept&view=editing&page=2',
+    );
+  });
+  it('redirects the old proposal list to photography orders while retaining page and status', async () => {
+    const proposals = vi.spyOn(saleProposalService, 'list');
+    open('/sales/order-proposals?page=2&view=editing');
+    await screen.findByRole('link', { name: '12A1' });
+    expect(screen.getByTestId('location')).toHaveTextContent(
+      '/workflow-bookings?page=2&view=editing',
+    );
+    expect(proposals).not.toHaveBeenCalled();
+    expect(shootOrdersService.list).toHaveBeenLastCalledWith(2, 20, 'editing', '');
   });
   it('uses the rental list create button to select a customer and prepare a rental request', async () => {
     vi.spyOn(rentalService, 'list').mockResolvedValue({ data: [], pagination: { total: 0 } });
@@ -336,13 +340,14 @@ describe('unified photography workspace', () => {
     });
     expect(create).not.toHaveBeenCalled();
   });
-  it('offers photography services in the photography create dialog', async () => {
-    vi.spyOn(saleProposalService, 'customers').mockResolvedValue([]);
-    open();
-    expect(screen.queryByRole('link', { name: 'Đơn thuê' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Tạo đơn' }));
-    expect(screen.getByRole('option', { name: 'Chụp kỉ yếu' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'Chụp concept' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'Thuê trang phục' })).not.toBeInTheDocument();
+  it('ignores the old create query without opening preparation or fetching customers', async () => {
+    const customers = vi.spyOn(saleProposalService, 'customers');
+    open('/workflow-bookings?create=1&service=yearbook&page=2');
+    await screen.findByRole('link', { name: '12A1' });
+    expect(screen.queryByRole('button', { name: 'Tạo đơn' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(customers).not.toHaveBeenCalled();
+    expect(screen.getByTestId('location')).not.toHaveTextContent('create=1');
+    expect(shootOrdersService.list).toHaveBeenLastCalledWith(2, 20, '', 'yearbook');
   });
 });

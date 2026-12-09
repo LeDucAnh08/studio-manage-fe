@@ -1,6 +1,7 @@
 import { AdminRentalOrder } from '../components/AdminRentalOrder';
 import { RentalOrderProgress } from '../components/customer/RentalOrderProgress';
 import { RentalDepositCheckout } from '../components/customer/RentalDepositCheckout';
+import { CustomerOrderProfile } from '../components/customer/CustomerOrderProfile';
 import {
   cloneElement,
   isValidElement,
@@ -67,6 +68,40 @@ type ReturnRow = {
   damaged: string;
   lost: string;
 };
+
+function RentalItems({ order }: { order: RentalOrder }) {
+  const groups = new Map<string, RentalOrder['requestedLines']>();
+  for (const line of order.quote?.lines ?? order.requestedLines) {
+    const group = groups.get(line.costumeId) ?? [];
+    group.push(line);
+    groups.set(line.costumeId, group);
+  }
+  return (
+    <ul className="customer-order-profile__item-list" aria-label="Trang phục trong đơn">
+      {Array.from(groups, ([id, lines]) => (
+        <li key={id}>
+          <strong>{lines[0].name}</strong>
+          <ul>
+            {lines.map((line, index) => (
+              <li key={`${line.size}:${index}`}>
+                Cỡ {line.size} · {line.quantity} món
+                {line.unitPrice !== undefined && (
+                  <span>
+                    {' · '}
+                    {order.quote?.pricingMode === 'daily'
+                      ? 'Đơn giá/ngày:'
+                      : 'Đơn giá kỳ thuê ban đầu:'}{' '}
+                    <CustomerPrice amount={line.unitPrice} />
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </li>
+      ))}
+    </ul>
+  );
+}
 export default function RentalDetailPage() {
   const customer = useCustomerAppearance();
   const ContentTag = customer ? 'section' : 'main';
@@ -571,32 +606,41 @@ export default function RentalDetailPage() {
       {quote && (
         <section className={customer ? 'customer-order-surface' : sectionClass}>
           <h2 className={customer ? 'customer-section-title' : 'text-lg font-semibold'}>
-            {order.autoCheckout
-              ? 'Chi tiết giá và điều khoản đã xác nhận'
-              : `Báo giá thuê phiên bản ${quote.version}`}
+            {customer
+              ? 'Chi tiết trang phục'
+              : order.autoCheckout
+                ? 'Chi tiết giá và điều khoản đã xác nhận'
+                : `Báo giá thuê phiên bản ${quote.version}`}
           </h2>
-          <p>
-            {date(quote.receiveDate)} – {date(quote.returnDate)}
-            {dailyQuote && quoteDays && ` · ${quoteDays} ngày (tính cả ngày nhận và trả)`}
-          </p>
-          <ul className="space-y-2">
-            {quote.lines.map((row) => (
-              <li
-                key={`${row.costumeId}:${row.size}`}
-                className={customer ? 'customer-order-inset' : 'rounded-lg bg-muted/30 p-3'}
-              >
-                {row.name} · cỡ {row.size} · {row.quantity} món
-                {row.unitPrice !== undefined && (
-                  <span className="block text-sm text-muted-foreground">
-                    {dailyQuote ? 'Đơn giá/ngày:' : 'Đơn giá kỳ thuê ban đầu:'}{' '}
-                    {customer ? <CustomerPrice amount={row.unitPrice} /> : money(row.unitPrice)}
-                    {dailyQuote && quoteDays && ` × ${row.quantity} món × ${quoteDays} ngày`}
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-          {quote.fee !== undefined &&
+          {!customer && (
+            <p>
+              {date(quote.receiveDate)} – {date(quote.returnDate)}
+              {dailyQuote && quoteDays && ` · ${quoteDays} ngày (tính cả ngày nhận và trả)`}
+            </p>
+          )}
+          {customer ? (
+            <RentalItems order={order} />
+          ) : (
+            <ul className="space-y-2">
+              {quote.lines.map((row) => (
+                <li
+                  key={`${row.costumeId}:${row.size}`}
+                  className={customer ? 'customer-order-inset' : 'rounded-lg bg-muted/30 p-3'}
+                >
+                  {row.name} · cỡ {row.size} · {row.quantity} món
+                  {row.unitPrice !== undefined && (
+                    <span className="block text-sm text-muted-foreground">
+                      {dailyQuote ? 'Đơn giá/ngày:' : 'Đơn giá kỳ thuê ban đầu:'}{' '}
+                      {customer ? <CustomerPrice amount={row.unitPrice} /> : money(row.unitPrice)}
+                      {dailyQuote && quoteDays && ` × ${row.quantity} món × ${quoteDays} ngày`}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {!customer &&
+            quote.fee !== undefined &&
             (customer ? (
               <CustomerPriceBreakdown
                 items={[
@@ -843,7 +887,12 @@ export default function RentalDetailPage() {
                     order.balancePayment && order.status === 'confirmed'
                       ? 'Còn phải trả trước khi nhận đồ'
                       : 'Còn thu',
-                  value: <CustomerPrice amount={order.payment.due} />,
+                  value: (
+                    <CustomerPrice
+                      amount={order.payment.due}
+                      className={order.payment.due > 0 ? 'customer-order-profile__due' : undefined}
+                    />
+                  ),
                 },
                 { label: 'Cần hoàn', value: <CustomerPrice amount={order.payment.refundDue} /> },
               ]}
@@ -1664,6 +1713,92 @@ export default function RentalDetailPage() {
       )}
     </>
   );
+
+  if (customer && client) {
+    const lines = quote?.lines ?? order.requestedLines;
+    const quantity = lines.reduce((sum, line) => sum + line.quantity, 0);
+    const statusMessage = order.reservationIssue
+      ? 'Studio đang kiểm tra đơn thuê. Vui lòng giữ biên lai nếu đã thanh toán.'
+      : order.status === 'confirmed'
+        ? order.readyForHandover
+          ? 'Đã thanh toán đủ. Bạn nhận trang phục theo kỳ thuê đã chốt.'
+          : 'Thanh toán phần tiền thuê còn lại trước khi nhận đồ.'
+        : order.status === 'checked_out'
+          ? 'Bạn đã nhận trang phục. Vui lòng trả theo ngày đã thống nhất.'
+          : order.status === 'completed'
+            ? 'Giao nhận và các khoản thanh toán đã hoàn tất.'
+            : order.status === 'awaiting_deposit'
+              ? 'Hoàn tất tiền cọc trong hạn để xác nhận giữ trang phục.'
+              : order.status === 'returned'
+                ? 'Studio đang kiểm tra trang phục và đối soát nhận trả.'
+                : ['cancelled', 'rejected', 'expired'].includes(order.status)
+                  ? 'Yêu cầu đã kết thúc. Xem thông tin và các khoản tiền liên quan bên dưới.'
+                  : 'Theo dõi phản hồi và các bước tiếp theo của studio trong hồ sơ.';
+    return (
+      <CustomerOrderProfile
+        title="Đơn thuê trang phục"
+        status={rentalLabels[order.status] || order.status}
+        subtitle={`${new Set(lines.map((line) => line.costumeId)).size} mẫu trang phục · ${quantity} món`}
+        backTo={customerBackPath}
+        busy={busy}
+        onReload={() => void load()}
+        progress={<RentalOrderProgress order={order} />}
+        facts={[
+          {
+            label: quote ? 'Ngày nhận đồ' : 'Ngày nhận dự kiến',
+            value: date(quote?.receiveDate ?? order.requestedReceiveDate),
+          },
+          {
+            label: quote ? 'Ngày trả đồ' : 'Ngày trả dự kiến',
+            value: date(quote?.returnDate ?? order.requestedReturnDate),
+          },
+          { label: 'Thời gian thuê', value: quoteDays ? `${quoteDays} ngày` : 'Theo kỳ thuê' },
+        ]}
+        sidebar={
+          <>
+            <p>{statusMessage}</p>
+            {quote?.fee !== undefined && (
+              <CustomerPrice amount={quote.fee} label="Phí thuê:" emphasis="total" />
+            )}
+            {!advanceDeposit && quote?.deposit !== undefined && (
+              <CustomerPrice amount={quote.deposit} label="Cọc bảo đảm theo đơn:" />
+            )}
+            {paymentsPanel}
+            {order.depositPayment?.status === 'pending' && clientDeposit}
+          </>
+        }
+      >
+        {errorNotice}
+        {reservationNotice}
+        {quote ? (
+          quotePanel
+        ) : (
+          <section className="customer-order-surface">
+            <h2>Trang phục yêu cầu</h2>
+            <RentalItems order={order} />
+          </section>
+        )}
+        <section className="customer-order-surface">
+          <h2>Thông tin liên hệ & giao nhận</h2>
+          <p>
+            {order.contactName}
+            {order.phone && ` · ${order.phone}`}
+          </p>
+          <p>Nhận & trả tại Yume Studio</p>
+          {order.note && <p className="whitespace-pre-wrap">{order.note}</p>}
+          {changeLock}
+        </section>
+        {clientActions}
+        {deliveryException}
+        {handoverPanel}
+        {feedbackPanel}
+        <details>
+          <summary>Lịch sử đơn thuê</summary>
+          {historyPanel}
+        </details>
+      </CustomerOrderProfile>
+    );
+  }
 
   return (
     <ContentTag className={customer ? 'customer-orders customer-orders--detail' : 'space-y-6'}>

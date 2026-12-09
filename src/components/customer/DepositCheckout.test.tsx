@@ -121,12 +121,58 @@ describe('shared deposit checkout', () => {
     expect(screen.queryByRole('timer')).not.toBeInTheDocument();
     expect(screen.queryByRole('img')).not.toBeInTheDocument();
   });
-  it('keeps bank details usable if the QR fails and never enables simulation on the main provider test flow', () => {
+  it('keeps bank details usable if the QR fails and hides simulation without the capability', () => {
     render(view(fixture()));
     fireEvent.error(screen.getByRole('img'));
     expect(screen.getByRole('alert')).toHaveTextContent('Chưa tải được ảnh QR');
     expect(screen.getByText('123456')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Thanh toán' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Giả lập thanh toán' })).not.toBeInTheDocument();
     expect(paymentService.simulateDeposit).not.toHaveBeenCalled();
+  });
+  it.each(['rental', 'concept', 'yearbook'] as const)(
+    'simulates %s once and reloads the order after success',
+    async (service) => {
+      const props = fixture();
+      props.service = service;
+      props.payment = { ...props.payment!, demoSimulation: true };
+      vi.mocked(paymentService.simulateDeposit).mockResolvedValue({ status: 'applied' });
+      const page = render(view(props));
+      const button = screen.getByRole('button', { name: 'Giả lập thanh toán' });
+      fireEvent.click(button);
+      fireEvent.click(button);
+      await act(async () => {});
+      expect(paymentService.simulateDeposit).toHaveBeenCalledTimes(1);
+      expect(paymentService.simulateDeposit).toHaveBeenCalledWith('RENT123', expect.any(String));
+      expect(props.onReload).toHaveBeenCalledTimes(1);
+      expect(button).toBeDisabled();
+      page.rerender(view({ ...props, payment: { ...props.payment!, status: 'paid' } }));
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Đã nhận tiền cọc');
+      expect(screen.queryByRole('button', { name: 'Giả lập thanh toán' })).not.toBeInTheDocument();
+    },
+  );
+  it('keeps the retry key after a failure and removes simulation at expiry', async () => {
+    const props = fixture();
+    props.payment = { ...props.payment!, demoSimulation: true };
+    vi.mocked(paymentService.simulateDeposit)
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ status: 'applied' });
+    render(view(props));
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Giả lập thanh toán' })),
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('Chưa thể xử lý thanh toán');
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Giả lập thanh toán' })),
+    );
+    const calls = vi.mocked(paymentService.simulateDeposit).mock.calls;
+    expect(calls[0][1]).toBe(calls[1][1]);
+    act(() => vi.advanceTimersByTime(120000));
+    expect(screen.queryByRole('button', { name: 'Giả lập thanh toán' })).not.toBeInTheDocument();
+  });
+  it('hides simulation for a live payment even with the capability', () => {
+    const props = fixture();
+    props.payment = { ...props.payment!, mode: 'live', demoSimulation: true };
+    render(view(props));
+    expect(screen.queryByRole('button', { name: 'Giả lập thanh toán' })).not.toBeInTheDocument();
   });
 });

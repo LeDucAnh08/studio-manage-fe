@@ -114,19 +114,59 @@
 }
 .customer-rental-form__column-headings,
 .customer-rental-form .customer-rental-form__row {
-  grid-template-columns: minmax(0, 1fr) 104px 136px 104px 120px 40px;
+  grid-template-columns: 104px 136px minmax(0, 1fr) minmax(0, 1fr) 40px;
   gap: 12px;
 }
 .customer-rental-form .customer-rental-form__row {
   display: grid;
   align-items: start;
   min-width: 0;
-  margin: -16px 0 0;
-  padding: 16px 0;
+  margin: 0;
+  padding: 0;
   border: 0;
-  border-bottom: 1px solid var(--customer-hairline-soft);
   border-radius: 0;
   background: transparent;
+}
+.customer-rental-form__product {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  margin: 0;
+  padding: 0 0 20px;
+  border: 0;
+  border-bottom: 1px solid var(--customer-hairline-soft);
+}
+.customer-rental-form__product-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+}
+.customer-rental-form__product-header h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.customer-rental-form__product-header > button {
+  flex-shrink: 0;
+}
+.customer-rental-form__row-error {
+  grid-column: 1 / -1;
+}
+.customer-rental-form .customer-rental-form__add-size {
+  justify-self: start;
+  min-height: 36px;
+  padding: 6px 12px;
+  gap: 6px;
+  font-size: 14px;
+  line-height: 20px;
+}
+.customer-rental-form .customer-rental-form__add-size svg {
+  width: 14px;
+  height: 14px;
 }
 .customer-rental-form__item,
 .customer-rental-form__size,

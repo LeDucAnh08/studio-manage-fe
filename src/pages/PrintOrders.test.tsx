@@ -5,6 +5,9 @@ import AdminPrintCatalogPage from './AdminPrintCatalogPage';
 import AdminPrintOrdersPage from './AdminPrintOrdersPage';
 import PrintOrderWizardPage from './PrintOrderWizardPage';
 import CustomerOrdersPage from './CustomerOrdersPage';
+import PrintOrderDetailPage from './PrintOrderDetailPage';
+import { CustomerAppearanceContext } from '@/components/customer/CustomerAppearance';
+import { PrintOrderProgress } from '@/components/customer/PrintOrderProgress';
 import { printService, type PrintCatalogData, type PrintOrderDto } from '@/services/printService';
 import { userService } from '@/services/userService';
 
@@ -197,6 +200,123 @@ beforeEach(() => {
 });
 
 describe('Print Orders UI', () => {
+  it('uses the shared profile, keeps the return context and shows print specifications without an order code', async () => {
+    vi.mocked(printService.getOrder).mockResolvedValue({
+      ...sampleOrder,
+      status: 'printing',
+      statusLabel: 'Đang in',
+      canCancel: false,
+    });
+    render(
+      <MemoryRouter
+        initialEntries={[
+          {
+            pathname: '/account/print/po-1',
+            state: { ordersReturnTo: '/account/orders?tab=prints&page=2' },
+          },
+        ]}
+      >
+        <CustomerAppearanceContext.Provider value={true}>
+          <Routes>
+            <Route path="/account/print/:id" element={<PrintOrderDetailPage />} />
+          </Routes>
+        </CustomerAppearanceContext.Provider>
+      </MemoryRouter>,
+    );
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Hồ sơ đơn in ảnh' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('complementary', { name: 'Việc cần làm và thanh toán' }),
+    ).toHaveTextContent('Đã thanh toán đủ');
+    expect(screen.getByRole('table', { name: 'Chi tiết ảnh in' })).toHaveTextContent(
+      'final-01.jpg',
+    );
+    expect(screen.queryByText(sampleOrder.orderCode)).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Đơn của tôi' })).toHaveAttribute(
+      'href',
+      '/account/orders?tab=prints&page=2',
+    );
+    expect(screen.queryByRole('button', { name: 'Hủy đơn in' })).not.toBeInTheDocument();
+  });
+
+  it('hides an expired print QR and simulation while retaining its deadline and saved price', async () => {
+    vi.mocked(printService.getOrder).mockResolvedValue({
+      ...sampleOrder,
+      status: 'awaiting_payment',
+      statusLabel: 'Chờ thanh toán',
+      paymentStatus: 'pending',
+      activePayment: {
+        id: 'pay',
+        kind: 'payment',
+        method: 'sepay',
+        reference: 'PRINT-TEST',
+        amount: 55000,
+        total: 55000,
+        received: 0,
+        status: 'pending',
+        expiresAt: new Date(Date.now() - 1000).toISOString(),
+        demoSimulation: true,
+        qrUrl: '/expired-qr.png',
+      },
+    });
+    render(
+      <MemoryRouter initialEntries={['/account/print/po-1']}>
+        <Routes>
+          <Route path="/account/print/:id" element={<PrintOrderDetailPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await screen.findByRole('heading', { level: 1, name: 'Hồ sơ đơn in ảnh' });
+    expect(screen.queryByRole('img', { name: 'Mã QR thanh toán' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Giả lập thanh toán' })).not.toBeInTheDocument();
+    expect(screen.getByRole('timer')).toBeInTheDocument();
+    expect(screen.getByText('Tổng thanh toán').parentElement).toHaveTextContent('55.000');
+  });
+
+  it('keeps the actual refund amount and Vietnamese payment status in print history', async () => {
+    vi.mocked(printService.getOrder).mockResolvedValue({
+      ...sampleOrder,
+      status: 'cancelled',
+      statusLabel: 'Đã hủy',
+      paymentStatus: 'partial_refund',
+      canCancel: false,
+      payments: [
+        {
+          id: 'refund-1',
+          kind: 'refund',
+          method: 'bank_transfer',
+          reference: 'REF-1',
+          amount: 30000,
+          total: 30000,
+          received: 0,
+          status: 'refunded',
+        },
+      ],
+    });
+    render(
+      <MemoryRouter initialEntries={['/account/print/po-1']}>
+        <Routes>
+          <Route path="/account/print/:id" element={<PrintOrderDetailPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await screen.findByRole('heading', { level: 1, name: 'Hồ sơ đơn in ảnh' });
+    fireEvent.click(screen.getByText('Lịch sử thanh toán', { exact: true }));
+    expect(screen.getByText(/Hoàn tiền ·/)).toHaveTextContent('30.000 đ · Đã hoàn tiền');
+    expect(screen.queryByText('Đã thanh toán đủ')).not.toBeInTheDocument();
+  });
+
+  it.each(['cancelled', 'issue'] as const)(
+    'retains the terminal print milestone for %s without marking future work complete',
+    (status) => {
+      render(<PrintOrderProgress order={{ ...sampleOrder, status }} />);
+      expect(screen.getByRole('region', { name: 'Tiến độ đơn' })).toHaveTextContent(
+        status === 'cancelled' ? 'Đã hủy' : 'Có vấn đề cần xử lý',
+      );
+      expect(screen.queryByText('Hoàn thành')).not.toBeInTheDocument();
+    },
+  );
   it('renders In ảnh tab in CustomerOrdersPage when ?tab=prints', async () => {
     vi.mocked(printService.listOrders).mockResolvedValue({
       items: [sampleOrder],

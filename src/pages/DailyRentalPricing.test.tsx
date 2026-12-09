@@ -79,8 +79,14 @@ function renderNew(url = '/rental/start', state?: unknown) {
   );
 }
 async function choose(quantity = '2') {
-  await screen.findByRole('option', { name: 'Áo dài' });
-  fireEvent.change(screen.getByLabelText('Mẫu thuê 1'), { target: { value: item._id } });
+  await screen.findByRole('group', { name: 'Mẫu thuê 1' });
+  if (!screen.getByRole('group', { name: 'Mẫu thuê 1' }).textContent?.includes(item.name)) {
+    fireEvent.click(screen.getByRole('button', { name: 'Thêm món thuê' }));
+    fireEvent.click(await screen.findByRole('link', { name: `Chọn mẫu ${item.name}` }));
+  }
+  await waitFor(() =>
+    expect(screen.getByRole('group', { name: 'Mẫu thuê 1' })).toHaveTextContent(item.name),
+  );
   fireEvent.change(screen.getByLabelText('Kích cỡ 1'), { target: { value: 'M' } });
   fireEvent.change(screen.getByLabelText('Số lượng 1'), { target: { value: quantity } });
   fireEvent.change(screen.getByLabelText('Người liên hệ'), { target: { value: 'Khách thuê' } });
@@ -206,21 +212,21 @@ describe('date-first daily rental form', () => {
     expect(screen.getByRole('button', { name: 'Đặt thuê và thanh toán cọc' })).toBeEnabled();
     expect(mocks.create).not.toHaveBeenCalled();
   });
-  it('consumes an add-item selection once, including another size of an existing model', async () => {
+  it('consumes an already selected catalog model without creating a duplicate group or size row', async () => {
     storePreviewDraft();
     const page = renderNew(`${path}&item=${item._id}&add=1`);
-    await screen.findByLabelText('Mẫu thuê 2');
-    expect(screen.getByLabelText('Mẫu thuê 1')).toHaveValue(item._id);
+    await screen.findByRole('group', { name: 'Mẫu thuê 1' });
+    expect(screen.getByRole('group', { name: 'Mẫu thuê 1' })).toHaveTextContent(item.name);
     expect(screen.getByLabelText('Số lượng 1')).toHaveValue(2);
-    expect(screen.getByLabelText('Mẫu thuê 2')).toHaveValue(item._id);
-    expect(screen.getByLabelText('Kích cỡ 2')).toHaveValue('');
+    expect(screen.queryByRole('group', { name: 'Mẫu thuê 2' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Kích cỡ 1')).toHaveValue('M');
     const restoredUrl = screen.getByTestId('location').textContent!;
     expect(restoredUrl).not.toContain('item=');
     expect(restoredUrl).not.toContain('add=');
     page.unmount();
     renderNew(restoredUrl);
-    await screen.findByLabelText('Mẫu thuê 2');
-    expect(screen.queryByLabelText('Mẫu thuê 3')).not.toBeInTheDocument();
+    await screen.findByRole('group', { name: 'Mẫu thuê 1' });
+    expect(screen.queryByRole('group', { name: 'Mẫu thuê 2' })).not.toBeInTheDocument();
   });
   it('adds a catalog model to an existing draft once, preserves prior quantities, and does not re-add a removed model after repricing', async () => {
     const second = { ...item, _id: 'costume-2', name: 'Vest xanh' };
@@ -228,21 +234,21 @@ describe('date-first daily rental form', () => {
     storePreviewDraft();
     const selectedPath = `${path}&item=${second._id}`;
     const page = renderNew(selectedPath);
-    await screen.findByLabelText('Mẫu thuê 2');
+    await screen.findByRole('group', { name: 'Mẫu thuê 2' });
     expect(
       screen.queryByRole('heading', { name: 'Kiểm tra yêu cầu thuê' }),
     ).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Mẫu thuê 1')).toHaveValue(item._id);
+    expect(screen.getByRole('group', { name: 'Mẫu thuê 1' })).toHaveTextContent(item.name);
     expect(screen.getByLabelText('Số lượng 1')).toHaveValue(2);
     expect(screen.getByLabelText('Người liên hệ')).toHaveValue('Khách thuê');
-    expect(screen.getByLabelText('Mẫu thuê 2')).toHaveValue(second._id);
+    expect(screen.getByRole('group', { name: 'Mẫu thuê 2' })).toHaveTextContent(second.name);
     expect(screen.getByLabelText('Kích cỡ 2')).toHaveValue('');
     expect(screen.getByLabelText('Số lượng 2')).toHaveValue(1);
     page.unmount();
     renderNew(selectedPath);
-    await screen.findByLabelText('Mẫu thuê 2');
-    expect(screen.queryByLabelText('Mẫu thuê 3')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Bỏ món 2' }));
+    await screen.findByRole('group', { name: 'Mẫu thuê 2' });
+    expect(screen.queryByRole('group', { name: 'Mẫu thuê 3' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: `Bỏ mẫu ${second.name}` }));
     fireEvent.change(screen.getByLabelText('Ngày trả'), { target: { value: '2099-10-13' } });
     await waitFor(() =>
       expect(mocks.catalog).toHaveBeenLastCalledWith({
@@ -250,8 +256,8 @@ describe('date-first daily rental form', () => {
         returnDate: '2099-10-13',
       }),
     );
-    await screen.findByLabelText('Mẫu thuê 1');
-    expect(screen.queryByLabelText('Mẫu thuê 2')).not.toBeInTheDocument();
+    await screen.findByRole('group', { name: 'Mẫu thuê 1' });
+    expect(screen.queryByRole('group', { name: 'Mẫu thuê 2' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('Số lượng 1')).toHaveValue(2);
     expect(mocks.create).not.toHaveBeenCalled();
   });
@@ -307,11 +313,11 @@ describe('date-first daily rental form', () => {
       'href',
       '/costumes',
     );
-    expect(screen.queryByLabelText('Mẫu thuê 1')).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Mẫu thuê 1' })).not.toBeInTheDocument();
     expect(mocks.catalog).not.toHaveBeenCalled();
     first.unmount();
     renderNew(path);
-    await screen.findByLabelText('Mẫu thuê 1');
+    await screen.findByRole('group', { name: 'Mẫu thuê 1' });
     const period = screen.getByRole('region', { name: 'Kỳ thuê' });
     expect(within(period).getByLabelText('Ngày nhận')).toHaveValue(receive);
     expect(within(period).getByLabelText('Ngày trả')).toHaveValue(returned);
@@ -348,7 +354,7 @@ describe('date-first daily rental form', () => {
       renderNew(`/rental/start?${entry.query}`);
       expect(await screen.findByRole('alert')).toHaveTextContent(entry.error);
       expect(document.querySelectorAll('input[type="date"]')).toHaveLength(2);
-      expect(screen.queryByLabelText('Mẫu thuê 1')).not.toBeInTheDocument();
+      expect(screen.queryByRole('group', { name: 'Mẫu thuê 1' })).not.toBeInTheDocument();
       expect(mocks.catalog).not.toHaveBeenCalled();
       expect(mocks.create).not.toHaveBeenCalled();
       expect(JSON.parse(sessionStorage.getItem(RENTAL_DRAFT_KEY)!)).toMatchObject({
@@ -408,7 +414,7 @@ describe('date-first daily rental form', () => {
     expect(url).toContain('returnDate=2099-10-13');
     page.unmount();
     renderNew(url);
-    await screen.findByLabelText('Mẫu thuê 1');
+    await screen.findByRole('group', { name: 'Mẫu thuê 1' });
     expect(screen.getByLabelText('Ngày trả')).toHaveValue('2099-10-13');
     expect(screen.getByLabelText('Số lượng 1')).toHaveValue(2);
     expect(screen.getByLabelText('Người liên hệ')).toHaveValue('Khách thuê');
@@ -446,8 +452,8 @@ describe('date-first daily rental form', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Thêm món thuê' }));
     fireEvent.click(await screen.findByRole('link', { name: 'Quay lại yêu cầu thuê' }));
-    await screen.findByLabelText('Mẫu thuê 1');
-    expect(screen.queryByLabelText('Mẫu thuê 2')).not.toBeInTheDocument();
+    await screen.findByRole('group', { name: 'Mẫu thuê 1' });
+    expect(screen.queryByRole('group', { name: 'Mẫu thuê 2' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('Số lượng 1')).toHaveValue(2);
     expect(screen.getByLabelText('Người liên hệ')).toHaveValue('Khách thuê');
     fireEvent.click(screen.getByRole('button', { name: 'Thêm món thuê' }));
@@ -457,7 +463,7 @@ describe('date-first daily rental form', () => {
     expect(screen.getByLabelText(/Ngày nhận/)).toHaveAttribute('readonly');
     expect(screen.getByLabelText(/Ngày trả/)).toHaveAttribute('readonly');
     fireEvent.click(selectAccessory);
-    await screen.findByLabelText('Mẫu thuê 2');
+    await screen.findByRole('group', { name: 'Mẫu thuê 2' });
     fireEvent.change(screen.getByLabelText('Kích cỡ 2'), { target: { value: 'FREE' } });
     fireEvent.click(screen.getByRole('button', { name: 'Tăng số lượng 2' }));
     expect(screen.getByLabelText('Số lượng 2')).toHaveValue(2);
@@ -472,12 +478,11 @@ describe('date-first daily rental form', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Thêm món thuê' }));
     fireEvent.click(await screen.findByRole('link', { name: `Chọn mẫu ${item.name}` }));
-    await screen.findByLabelText('Mẫu thuê 3');
-    expect(screen.getByRole('button', { name: 'Xem lại yêu cầu thuê' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Bỏ món 3' }));
-    expect(screen.queryByLabelText('Mẫu thuê 3')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Mẫu thuê 1')).toHaveValue(item._id);
-    expect(screen.getByLabelText('Mẫu thuê 2')).toHaveValue(accessory._id);
+    await screen.findByRole('group', { name: 'Mẫu thuê 1' });
+    expect(screen.getByRole('button', { name: 'Xem lại yêu cầu thuê' })).toBeEnabled();
+    expect(screen.queryByRole('group', { name: 'Mẫu thuê 3' })).not.toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Mẫu thuê 1' })).toHaveTextContent(item.name);
+    expect(screen.getByRole('group', { name: 'Mẫu thuê 2' })).toHaveTextContent(accessory.name);
     expect(screen.getByText(/Tạm tính:/)).toHaveTextContent('840.000');
     fireEvent.change(screen.getByLabelText('Ghi chú thuê'), {
       target: { value: '  Nhận tại studio  ' },
@@ -508,6 +513,116 @@ describe('date-first daily rental form', () => {
     );
   });
 
+  it('keeps a product fixed while adding, removing and restoring its size rows, then submits the unchanged line contract', async () => {
+    mocks.catalog.mockResolvedValue([
+      { ...item, sizes: ['S', 'M', 'L'], availableBySize: { S: 0, M: 3, L: 2 } },
+    ]);
+    mocks.create.mockResolvedValue({ _id: 'multi-size-order' });
+    let page = renderNew(`${path}&item=${item._id}`);
+    await choose();
+    let product = screen.getByRole('group', { name: 'Mẫu thuê 1' });
+    expect(within(product).getByRole('heading', { level: 3, name: item.name })).toBeInTheDocument();
+    expect(within(product).getAllByRole('combobox')).toHaveLength(1);
+    expect(screen.queryByRole('combobox', { name: /Mẫu thuê/ })).not.toBeInTheDocument();
+    fireEvent.click(
+      within(product).getByRole('button', { name: `Thêm size và số lượng cho ${item.name}` }),
+    );
+    expect(screen.queryByRole('group', { name: 'Mẫu thuê 2' })).not.toBeInTheDocument();
+    expect(within(product).getAllByRole('combobox')).toHaveLength(2);
+    expect(within(product).getByRole('combobox', { name: 'Kích cỡ 2' })).toBeInTheDocument();
+    expect(
+      within(screen.getByLabelText('Kích cỡ 2'))
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['Chọn kích cỡ', 'L']);
+    expect(screen.getByLabelText('Số lượng 2')).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Kích cỡ 2'), { target: { value: 'L' } });
+    fireEvent.change(screen.getByLabelText('Số lượng 2'), { target: { value: '2' } });
+    expect(screen.getByLabelText('Số lượng 2')).toHaveAttribute('max', '2');
+    expect(screen.getByRole('button', { name: 'Tăng số lượng 2' })).toBeDisabled();
+    expect(within(product).getByRole('button', { name: /Thêm size và số lượng/ })).toBeDisabled();
+    expect(screen.getByText(/Tạm tính:/)).toHaveTextContent('600.000');
+    const summary = screen.getByRole('complementary', { name: 'Tóm tắt kỳ thuê' });
+    expect(within(summary).getAllByRole('heading', { name: item.name, level: 4 })).toHaveLength(1);
+    expect(summary).toHaveTextContent('Size M · 2 món');
+    expect(summary).toHaveTextContent('Size L · 2 món');
+    page.unmount();
+    page = renderNew(path);
+    product = await screen.findByRole('group', { name: 'Mẫu thuê 1' });
+    expect(within(product).getAllByRole('combobox')).toHaveLength(2);
+    expect(screen.getByLabelText('Kích cỡ 1')).toHaveValue('M');
+    expect(screen.getByLabelText('Kích cỡ 2')).toHaveValue('L');
+    expect(screen.getByLabelText('Số lượng 2')).toHaveValue(2);
+    fireEvent.click(screen.getByRole('button', { name: `Bỏ size 2 của ${item.name}` }));
+    expect(screen.queryByLabelText('Kích cỡ 2')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Số lượng 1')).toHaveValue(2);
+    expect(screen.getByText(/Tạm tính:/)).toHaveTextContent('300.000');
+    fireEvent.click(within(product).getByRole('button', { name: /Thêm size và số lượng/ }));
+    fireEvent.change(screen.getByLabelText('Kích cỡ 2'), { target: { value: 'L' } });
+    fireEvent.change(screen.getByLabelText('Số lượng 2'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Xem lại yêu cầu thuê' }));
+    expect(screen.getByRole('heading', { name: 'Kiểm tra yêu cầu thuê' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Tôi đã đọc/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Đặt thuê và thanh toán cọc' }));
+    await waitFor(() =>
+      expect(mocks.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          lines: [
+            { costumeId: item._id, size: 'M', quantity: 2 },
+            { costumeId: item._id, size: 'L', quantity: 2 },
+          ],
+          receiveDate: receive,
+          returnDate: returned,
+          termsAccepted: true,
+        }),
+        'request-1',
+      ),
+    );
+  });
+
+  it('groups older duplicate draft lines and still checks aggregate availability for a shared size', async () => {
+    sessionStorage.setItem(
+      RENTAL_DRAFT_KEY,
+      JSON.stringify({
+        ownerId: 'customer-1',
+        contactName: 'Khách thuê',
+        phone: '0901234567',
+        note: '',
+        receiveDate: receive,
+        returnDate: returned,
+        preview: false,
+        lines: [
+          { costumeId: item._id, size: 'M', quantity: '2' },
+          { costumeId: item._id, size: 'M', quantity: '2' },
+        ],
+      }),
+    );
+    renderNew(path);
+    const product = await screen.findByRole('group', { name: 'Mẫu thuê 1' });
+    expect(within(product).getAllByRole('combobox')).toHaveLength(2);
+    expect(screen.queryByRole('group', { name: 'Mẫu thuê 2' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Xem lại yêu cầu thuê' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Số lượng 2'), { target: { value: '1' } });
+    expect(screen.getByRole('button', { name: 'Xem lại yêu cầu thuê' })).toBeEnabled();
+    expect(screen.getByLabelText('Số lượng 1')).toHaveAttribute('max', '2');
+    expect(screen.getByLabelText('Số lượng 2')).toHaveAttribute('max', '1');
+  });
+
+  it('keeps the saved product name and inputs when that product becomes unavailable', async () => {
+    const order = { ...orderFixture(), phone: '0901234567' };
+    const restored = rentalDraftFromOrder(order, 'customer-1');
+    restored.preview = false;
+    mocks.catalog.mockResolvedValue([]);
+    renderNew('/rental/start', { rentalDraft: restored });
+    const product = await screen.findByRole('group', { name: 'Mẫu thuê 1' });
+    expect(within(product).getByRole('heading', { name: item.name, level: 3 })).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: /Mẫu thuê/ })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Kích cỡ 1')).toHaveValue('M');
+    expect(screen.getByLabelText('Số lượng 1')).toHaveValue(2);
+    expect(screen.getByRole('button', { name: 'Xem lại yêu cầu thuê' })).toBeDisabled();
+    expect(within(product).getByRole('button', { name: /Thêm size và số lượng/ })).toBeDisabled();
+  });
+
   it('does not substitute the old period price when daily rate is not configured', async () => {
     mocks.catalog.mockResolvedValue([{ ...item, rentalDailyPrice: null }]);
     renderNew(path);
@@ -533,7 +648,7 @@ describe('date-first daily rental form', () => {
     expect(
       screen.queryByRole('heading', { name: 'Kiểm tra yêu cầu thuê' }),
     ).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Mẫu thuê 1')).toHaveValue(item._id);
+    expect(screen.getByRole('group', { name: 'Mẫu thuê 1' })).toHaveTextContent(item.name);
     expect(screen.getByLabelText('Kích cỡ 1')).toHaveValue('M');
     expect(screen.getByLabelText('Số lượng 1')).toHaveValue(2);
     expect(screen.getByLabelText('Người liên hệ')).toHaveValue('Khách thuê');
@@ -550,15 +665,15 @@ describe('date-first daily rental form', () => {
           resolveOld = resolve;
         }),
     );
-    const first = renderNew(path);
+    const first = renderNew(`${path}&item=${item._id}`);
     await waitFor(() => expect(mocks.catalog).toHaveBeenCalledTimes(1));
     first.unmount();
     mocks.catalog.mockResolvedValue([{ ...item, name: 'Mẫu kỳ mới' }]);
     renderNew(`/rental/start?receiveDate=${receive}&returnDate=2099-10-13`);
-    await screen.findByRole('option', { name: 'Mẫu kỳ mới' });
+    await screen.findByRole('heading', { name: 'Mẫu kỳ mới', level: 3 });
     await act(async () => resolveOld([item]));
-    expect(screen.queryByRole('option', { name: 'Áo dài' })).not.toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'Mẫu kỳ mới' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Áo dài', level: 3 })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Mẫu kỳ mới', level: 3 })).toBeInTheDocument();
   });
 
   it('restores the draft across login and rechecks the same date range before showing preview', async () => {

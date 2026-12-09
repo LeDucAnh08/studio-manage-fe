@@ -25,6 +25,7 @@ import { CustomerPriceBreakdown } from '../components/customer/CustomerPriceBrea
 import { BookingOrderProgress } from '../components/customer/BookingOrderProgress';
 import { useCurrentTime } from '../components/customer/useCurrentTime';
 import { CustomerBookingIntake } from '../components/customer/CustomerBookingIntake';
+import { CustomerOrderProfile } from '../components/customer/CustomerOrderProfile';
 import { DepositPaymentPanel } from '../components/customer/DepositPaymentPanel';
 import { DepositCheckout } from '../components/customer/DepositCheckout';
 import { BookingCostumeDetails } from '../components/customer/BookingCostumeDetails';
@@ -1728,6 +1729,11 @@ export default function BookingWorkflowDetailPage({
                   label: effectivePayment.refundDue > 0 ? 'Cần hoàn' : 'Còn thu',
                   value: (
                     <CustomerPrice
+                      className={
+                        effectivePayment.refundDue <= 0 && effectivePayment.totalDue > 0
+                          ? 'customer-order-profile__due'
+                          : undefined
+                      }
                       amount={amountForDisplay(
                         effectivePayment.refundDue > 0
                           ? effectivePayment.refundDue
@@ -2555,9 +2561,11 @@ export default function BookingWorkflowDetailPage({
             )}
           </div>
           <div className="space-y-2">
-            <Button asChild>
-              <Link to={deliveryPath}>Xem ảnh bàn giao</Link>
-            </Button>
+            {!customer && (
+              <Button asChild>
+                <Link to={deliveryPath}>Xem ảnh bàn giao</Link>
+              </Button>
+            )}
             <p className="text-sm text-muted-foreground">
               Chọn ảnh, xem ảnh đã chỉnh và theo dõi phản hồi trong cùng một màn.
             </p>
@@ -2922,6 +2930,125 @@ export default function BookingWorkflowDetailPage({
           }
         />
       </section>
+    );
+  }
+
+  if (customer && isClient) {
+    const schedule = workflow.resources?.scheduleDetails;
+    return (
+      <CustomerOrderProfile
+        title="Hồ sơ chụp kỉ yếu"
+        status={bookingOrderStatusLabel(
+          booking.status,
+          workflow.lifecycle,
+          workflow.orderStage,
+          workflow.shootWindow,
+          now,
+        )}
+        subtitle={`${title} · ${booking.packageName} · ${booking.members} thành viên`}
+        backTo={backPath}
+        backState={backState}
+        busy={busy !== ''}
+        onReload={() => void load()}
+        progress={<BookingOrderProgress record={record!} />}
+        facts={[
+          {
+            label: schedule
+              ? scheduleReleased
+                ? 'Lịch chụp đã hủy'
+                : 'Ngày chụp đã chốt'
+              : 'Thời gian mong muốn',
+            value: schedule ? formatDateOnly(schedule.shootDate) : formatDateTime(booking.startAt),
+          },
+          {
+            label: 'Khung giờ',
+            value: schedule ? `${schedule.startTime}–${schedule.endTime}` : 'Chưa chốt',
+          },
+          { label: 'Thành viên', value: `${booking.members} người` },
+        ]}
+        sidebar={
+          <>
+            <p>
+              {canEditMembers
+                ? 'Hoàn thiện thông tin thành viên trước buổi chụp.'
+                : ['editing', 'delivered', 'completed'].includes(deliveryStage)
+                  ? 'Theo dõi album và các phản hồi bàn giao trong hồ sơ.'
+                  : schedule && !scheduleReleased
+                    ? 'Lịch chụp và ekip đã được xác nhận. Chuẩn bị theo thông tin đã thống nhất.'
+                    : 'Theo dõi phản hồi và hoàn tất các bước xác nhận với studio.'}
+            </p>
+            {canEditMembers && (
+              <Button asChild>
+                <a href="#yearbook-members">Cập nhật danh sách</a>
+              </Button>
+            )}
+            {canSeeDeliveryPanel && workflow.progress && (
+              <Button asChild>
+                <Link to={deliveryPath}>Xem ảnh bàn giao</Link>
+              </Button>
+            )}
+            {(workflow.quote || booking.packageAgreement) && (
+              <CustomerPrice
+                label="Tổng giá trị gói:"
+                amount={amountForDisplay(
+                  workflow.quote?.total ?? booking.packageAgreement?.total ?? 0,
+                )}
+                emphasis="total"
+              />
+            )}
+            {depositPanel}
+            {paymentsPanel}
+          </>
+        }
+      >
+        {error && (
+          <p className="customer-order-error" role="alert">
+            {error}
+          </p>
+        )}
+        <section className="customer-order-surface">
+          <h2>{title}</h2>
+          {booking.school && <p>{booking.school}</p>}
+          <p>
+            Người liên hệ: {booking.contactName || 'Chưa có'}
+            {booking.phone && ` · ${booking.phone}`}
+          </p>
+          <p>
+            {schedule
+              ? scheduleReleased
+                ? 'Địa điểm lịch đã hủy: '
+                : 'Địa điểm đã chốt: '
+              : 'Địa điểm mong muốn: '}
+            {schedule?.location ?? booking.location ?? 'Chưa cập nhật'}
+          </p>
+          {booking.note && <p className="whitespace-pre-wrap">{booking.note}</p>}
+          {booking.status === 'rejected' && (
+            <p>Studio đã từ chối yêu cầu này. {booking.reviewNote}</p>
+          )}
+          {(booking.status === 'cancelled' || scheduleReleased) && (
+            <p>
+              {booking.cancellationReason || 'Yêu cầu đã được hủy.'}
+              {booking.cancelledAt && <> Hủy lúc {formatDateTime(booking.cancelledAt)}.</>}
+            </p>
+          )}
+        </section>
+        {crewPanel}
+        {quoteAccepted && workflow.lifecycle === 'confirmed' ? (
+          <details>
+            <summary>Chi tiết gói và điều khoản đã xác nhận</summary>
+            {setupPanel}
+          </details>
+        ) : (
+          setupPanel
+        )}
+        <div id="yearbook-members">{studentsPanel}</div>
+        {resourcesPanel}
+        {deliveryPanel}
+        <details>
+          <summary>Lịch sử hồ sơ</summary>
+          {historyPanel}
+        </details>
+      </CustomerOrderProfile>
     );
   }
 

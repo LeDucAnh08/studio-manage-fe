@@ -31,6 +31,7 @@ import '../styles/concept.css';
 import { PaymentCountdown } from '../components/customer/PaymentCountdown';
 import { usePaymentClock } from '../components/customer/usePaymentClock';
 import { useCustomerAppearance } from '../components/customer/CustomerAppearance';
+import { CustomerOrderProfile } from '../components/customer/CustomerOrderProfile';
 import { ConceptOrderProgress } from '../components/customer/ConceptOrderProgress';
 import { CustomerPriceBreakdown } from '../components/customer/CustomerPriceBreakdown';
 import { CustomerPrice } from '../components/customer/CustomerPrice';
@@ -264,7 +265,7 @@ export default function ConceptOrderPage() {
                         }
                       }}
                     >
-                      Thanh toán
+                      Giả lập thanh toán
                     </Button>
                   )}
                 </>
@@ -553,94 +554,16 @@ export default function ConceptOrderPage() {
     );
   }
 
-  return (
-    <div
-      className={
-        customer
-          ? 'customer-orders customer-orders--detail concept-order-detail'
-          : 'concept-workspace'
-      }
-    >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link
-          className={
-            customer
-              ? 'app-back-link customer-back-link inline-flex items-center gap-2'
-              : 'app-back-link'
-          }
-          to={order.isOwner ? ordersPath : staffOrdersPath}
-        >
-          <ArrowLeft size={18} aria-hidden="true" /> Quay lại danh sách
-        </Link>
-        <Button
-          variant="outline"
-          disabled={busy}
-          onClick={() => load().catch((e) => setError(conceptError(e)))}
-        >
-          Tải lại hồ sơ
-        </Button>
-      </div>
-      {error && (
-        <p className={customer ? 'customer-order-error' : 'concept-error'} role="alert">
-          {error}
-        </p>
-      )}
-      <header className={customer ? 'customer-order-surface' : undefined}>
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <p className={customer ? 'customer-order-meta' : 'concept-eyebrow'}>
-              Hồ sơ chụp concept
-            </p>
-            <h1 className={customer ? 'customer-page-title mt-1' : undefined}>
-              {customer
-                ? order.snapshot.name
-                : `${order.snapshot.conceptName} · ${order.snapshot.name}`}
-            </h1>
-            <p className={customer ? 'customer-order-meta mt-1' : undefined}>
-              {order.snapshot.conceptName} · {order.people} người
-            </p>
-          </div>
-          <div className="space-y-1 text-right">
-            <span className={customer ? 'customer-status' : undefined}>
-              {order.isOwner && order.orderStage
-                ? conceptOrderStageLabels[order.orderStage]
-                : conceptStatus[order.status]}
-            </span>
-            <p className={customer ? 'customer-caption' : undefined}>
-              Phiên bản hồ sơ {order.version}
-            </p>
-          </div>
-        </div>
-        <div
-          className={customer ? 'customer-order-summary customer-order-summary--four' : undefined}
-        >
-          <p>
-            <span className="text-muted-foreground">Người liên hệ: </span>
-            {order.contactName}
-          </p>
-          <p>
-            <span className="text-muted-foreground">Điện thoại: </span>
-            {order.phone}
-          </p>
-          <p>
-            <span className="text-muted-foreground">Thời gian chụp: </span>
-            {vnTime(order.startAt)} – {vnTime(order.endAt)}
-          </p>
-          <p>
-            <span className="text-muted-foreground">Thời lượng: </span>
-            {order.snapshot.durationMinutes} phút
-          </p>
-        </div>
-        <p className={customer ? 'customer-order-meta break-all' : undefined}>
-          Mã đơn: {order._id}
-        </p>
-      </header>
-      {customer && (
-        <section className="customer-order-surface">
-          <ConceptOrderProgress order={order} />
-        </section>
-      )}
-      {shootDetails}
+  const pendingTotal = order.paymentRequests
+    .filter(
+      (payment) =>
+        payment.kind !== 'deposit' &&
+        payment.status === 'pending' &&
+        Date.parse(payment.expiresAt) > now,
+    )
+    .reduce((sum, payment) => sum + payment.amount, 0);
+  const profilePayments = (
+    <>
       {(order.isOwner || order.canAccount) && (
         <section className={customer ? 'customer-order-surface' : undefined}>
           <h2 className={customer ? 'customer-section-title' : undefined}>Thanh toán</h2>
@@ -654,6 +577,14 @@ export default function ConceptOrderPage() {
                   value: <CustomerPrice amount={order.netReceived} emphasis="total" />,
                 },
                 { label: 'Cần hoàn', value: <CustomerPrice amount={order.refundDue} /> },
+                ...(pendingTotal > 0
+                  ? [
+                      {
+                        label: 'Yêu cầu thanh toán còn hiệu lực',
+                        value: <CustomerPrice amount={pendingTotal} />,
+                      },
+                    ]
+                  : []),
               ]}
             />
           ) : (
@@ -693,6 +624,155 @@ export default function ConceptOrderPage() {
           </details>
         </section>
       )}
+    </>
+  );
+  return (
+    <CustomerOrderProfile
+      active={customer}
+      legacyClassName="concept-workspace"
+      title="Hồ sơ chụp concept"
+      status={
+        order.isOwner && order.orderStage
+          ? conceptOrderStageLabels[order.orderStage]
+          : conceptStatus[order.status]
+      }
+      subtitle={`${order.snapshot.conceptName} · ${order.snapshot.name} · ${order.people} người`}
+      backTo={order.isOwner ? ordersPath : staffOrdersPath}
+      busy={busy}
+      onReload={() => load().catch((e) => setError(conceptError(e)))}
+      progress={<ConceptOrderProgress order={order} />}
+      facts={[
+        { label: 'Thời gian chụp', value: vnTime(order.startAt) },
+        { label: 'Kết thúc', value: vnTime(order.endAt) },
+        { label: 'Thời lượng', value: `${order.snapshot.durationMinutes} phút` },
+      ]}
+      sidebar={
+        <>
+          <p>
+            {['shot', 'completed'].includes(order.status)
+              ? order.status === 'completed'
+                ? 'Hồ sơ đã hoàn tất. Bạn có thể xem lại ảnh bàn giao.'
+                : 'Theo dõi album, chọn ảnh và gửi phản hồi với studio.'
+              : ['cancelled', 'expired'].includes(order.status)
+                ? 'Đơn đã kết thúc. Theo dõi thông tin thanh toán và hoàn tiền trong hồ sơ.'
+                : order.status === 'awaiting_deposit'
+                  ? 'Hoàn tất tiền cọc trong hạn để xác nhận lịch chụp.'
+                  : 'Lịch chụp đã được xác nhận. Studio chuẩn bị buổi chụp theo thông tin của bạn.'}
+          </p>
+          {order.isOwner && ['shot', 'completed'].includes(order.status) && (
+            <Button asChild>
+              <Link to={`/account/concept-orders/${id}/delivery`} state={location.state}>
+                Xem ảnh bàn giao
+              </Link>
+            </Button>
+          )}
+          {profilePayments}
+        </>
+      }
+    >
+      {!customer && (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Link
+              className={
+                customer
+                  ? 'app-back-link customer-back-link inline-flex items-center gap-2'
+                  : 'app-back-link'
+              }
+              to={order.isOwner ? ordersPath : staffOrdersPath}
+            >
+              <ArrowLeft size={18} aria-hidden="true" /> Quay lại danh sách
+            </Link>
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() => load().catch((e) => setError(conceptError(e)))}
+            >
+              Tải lại hồ sơ
+            </Button>
+          </div>
+        </>
+      )}
+      {error && (
+        <p className={customer ? 'customer-order-error' : 'concept-error'} role="alert">
+          {error}
+        </p>
+      )}
+      {!customer && (
+        <>
+          <header className={customer ? 'customer-order-surface' : undefined}>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className={customer ? 'customer-order-meta' : 'concept-eyebrow'}>
+                  Hồ sơ chụp concept
+                </p>
+                <h1 className={customer ? 'customer-page-title mt-1' : undefined}>
+                  {customer
+                    ? order.snapshot.name
+                    : `${order.snapshot.conceptName} · ${order.snapshot.name}`}
+                </h1>
+                <p className={customer ? 'customer-order-meta mt-1' : undefined}>
+                  {order.snapshot.conceptName} · {order.people} người
+                </p>
+              </div>
+              <div className="space-y-1 text-right">
+                <span className={customer ? 'customer-status' : undefined}>
+                  {order.isOwner && order.orderStage
+                    ? conceptOrderStageLabels[order.orderStage]
+                    : conceptStatus[order.status]}
+                </span>
+                <p className={customer ? 'customer-caption' : undefined}>
+                  Phiên bản hồ sơ {order.version}
+                </p>
+              </div>
+            </div>
+            <div
+              className={
+                customer ? 'customer-order-summary customer-order-summary--four' : undefined
+              }
+            >
+              <p>
+                <span className="text-muted-foreground">Người liên hệ: </span>
+                {order.contactName}
+              </p>
+              <p>
+                <span className="text-muted-foreground">Điện thoại: </span>
+                {order.phone}
+              </p>
+              <p>
+                <span className="text-muted-foreground">Thời gian chụp: </span>
+                {vnTime(order.startAt)} – {vnTime(order.endAt)}
+              </p>
+              <p>
+                <span className="text-muted-foreground">Thời lượng: </span>
+                {order.snapshot.durationMinutes} phút
+              </p>
+            </div>
+            <p className={customer ? 'customer-order-meta break-all' : undefined}>
+              Mã đơn: {order._id}
+            </p>
+          </header>
+          {customer && (
+            <section className="customer-order-surface">
+              <ConceptOrderProgress order={order} />
+            </section>
+          )}
+        </>
+      )}
+      {customer && (
+        <section className="customer-order-surface">
+          <h2>Chi tiết gói chụp</h2>
+          <p>
+            {order.snapshot.name} · {order.snapshot.conceptName} · {order.people} người
+          </p>
+          <p>Nhiếp ảnh: {order.photographerName || 'Chưa phân công'}</p>
+          <p>
+            Người liên hệ: {order.contactName} · {order.phone}
+          </p>
+        </section>
+      )}
+      {shootDetails}
+      {!customer && profilePayments}
       {order.canManage && ['confirmed', 'shot'].includes(order.status) && (
         <section className={customer ? 'customer-order-surface' : 'concept-card'}>
           <h2 className={customer ? 'customer-section-title' : undefined}>Điều phối</h2>
@@ -827,7 +907,11 @@ export default function ConceptOrderPage() {
       )}
       {['shot', 'completed'].includes(order.status) &&
         (order.isOwner ? (
-          <ConceptAlbumPanel order={order} onOrderChange={() => void load()} />
+          <ConceptAlbumPanel
+            order={order}
+            showDeliveryLink={!customer}
+            onOrderChange={() => void load()}
+          />
         ) : (
           order.canEdit && (
             <section className="concept-card space-y-4">
@@ -919,6 +1003,6 @@ export default function ConceptOrderPage() {
           ))}
         </ol>
       </section>
-    </div>
+    </CustomerOrderProfile>
   );
 }

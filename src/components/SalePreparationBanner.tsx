@@ -56,11 +56,7 @@ export default function SalePreparationBanner() {
         variant="outline"
         onClick={() => {
           stopSalePreparation();
-          navigate(
-            context.serviceType === 'rental'
-              ? '/rental-orders'
-              : '/workflow-bookings?tab=proposals',
-          );
+          navigate(context.serviceType === 'rental' ? '/rental-orders' : '/workflow-bookings');
         }}
       >
         Thoát soạn yêu cầu

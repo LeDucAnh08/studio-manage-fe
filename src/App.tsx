@@ -65,7 +65,7 @@ function StaffYearbookEntry() {
   return preparation?.serviceType === 'yearbook' && preparation.actorId === user?._id ? (
     <BookingWizardPage staff />
   ) : (
-    <Navigate to="/workflow-bookings?create=1" replace />
+    <Navigate to="/workflow-bookings" replace />
   );
 }
 

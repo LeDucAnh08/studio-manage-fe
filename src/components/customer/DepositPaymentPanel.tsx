@@ -94,7 +94,7 @@ export function DepositPaymentPanel({
                 disabled={simulating || !!simulationMessage}
                 onClick={() => void simulate()}
               >
-                {simulating ? 'Đang xử lý…' : 'Thanh toán'}
+                {simulating ? 'Đang xử lý…' : 'Giả lập thanh toán'}
               </OrderButton>
               {simulationMessage && <p role="status">{simulationMessage}</p>}
               {simulationError && <p role="alert">{simulationError}</p>}

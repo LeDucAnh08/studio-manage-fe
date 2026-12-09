@@ -40,6 +40,7 @@ import {
 import { createWorkflowRequestId } from '../services/bookingWorkflowService';
 import type { RentalCatalogItem } from '../types';
 import { rentalDayCount, validateRentalPeriod, vietnamToday } from '../utils/rentalPeriod';
+import { availableRentalSizes } from '../utils/rentalSizes';
 
 const empty = (ownerId: string | null): Draft => ({
   ownerId,
@@ -165,28 +166,32 @@ export default function NewRentalPage() {
     writeRentalDraft({ ...draft, ownerId: user?._id ?? draft.ownerId });
   }, [draft, user?._id]);
   useEffect(() => {
+    if (!catalogReady) return;
+    setDraft((current) => {
+      let changed = false;
+      const lines = current.lines.map((row) => {
+        const item = catalog.find((item) => item._id === row.costumeId);
+        if (!item || row.name === item.name) return row;
+        changed = true;
+        return { ...row, name: item.name };
+      });
+      return changed ? { ...current, lines } : current;
+    });
+  }, [catalog, catalogReady]);
+  useEffect(() => {
     const item = params.get('item');
-    if (!item || item === appliedCatalogItem.current || !catalog.some((row) => row._id === item))
+    if (
+      !catalogReady ||
+      !item ||
+      item === appliedCatalogItem.current ||
+      !catalog.some((row) => row._id === item)
+    )
       return;
     appliedCatalogItem.current = item;
     const adding = params.get('add') === '1';
-    if (!adding && draft.lines.some((row) => row.costumeId === item)) return;
-    const emptyIndex = draft.lines.findIndex((row) => !row.costumeId);
-    if (emptyIndex < 0 && draft.lines.length >= 30) {
-      setError('Yêu cầu thuê tối đa 30 dòng. Hãy bỏ bớt một món trước khi chọn thêm mẫu.');
-      return;
-    }
-    const selection = { costumeId: item, size: '', quantity: '1' };
-    setDraft((current) => ({
-      ...current,
-      preview: false,
-      lines:
-        emptyIndex >= 0
-          ? current.lines.map((row, index) => (index === emptyIndex ? selection : row))
-          : [...current.lines, selection],
-    }));
-    if (adding) {
-      // Consume the selection so refreshing does not append the same item again.
+    // Additional sizes belong to the existing product group. Consume only the
+    // add-item selection; keep the original entry URL through sign-in/retry.
+    if (adding)
       setParams(
         (current) => {
           const next = new URLSearchParams(current);
@@ -196,8 +201,31 @@ export default function NewRentalPage() {
         },
         { replace: true },
       );
+    if (draft.lines.some((row) => row.costumeId === item)) {
+      if (adding)
+        setDraft((current) => (current.preview ? { ...current, preview: false } : current));
+      return;
     }
-  }, [catalog, params, draft.lines, setParams]);
+    const emptyIndex = draft.lines.findIndex((row) => !row.costumeId);
+    if (emptyIndex < 0 && draft.lines.length >= 30) {
+      setError('Yêu cầu thuê tối đa 30 dòng. Hãy bỏ bớt một món trước khi chọn thêm mẫu.');
+      return;
+    }
+    const selection = {
+      costumeId: item,
+      name: catalog.find((row) => row._id === item)!.name,
+      size: '',
+      quantity: '1',
+    };
+    setDraft((current) => ({
+      ...current,
+      preview: false,
+      lines:
+        emptyIndex >= 0
+          ? current.lines.map((row, index) => (index === emptyIndex ? selection : row))
+          : [...current.lines, selection],
+    }));
+  }, [catalog, catalogReady, params, draft.lines, setParams]);
   const patch = (value: Partial<Draft>) => {
     setError('');
     if ('lines' in value || 'receiveDate' in value || 'returnDate' in value)
@@ -208,6 +236,40 @@ export default function NewRentalPage() {
     patch({
       lines: draft.lines.map((row, position) => (position === index ? { ...row, ...value } : row)),
     });
+  const groupedLines = new Map<string, { costumeId: string; indexes: number[] }>();
+  draft.lines.forEach((row, index) => {
+    const key = row.costumeId || `empty-${index}`;
+    const group = groupedLines.get(key);
+    if (group) group.indexes.push(index);
+    else groupedLines.set(key, { costumeId: row.costumeId, indexes: [index] });
+  });
+  const lineGroups = [...groupedLines.values()];
+  const groupName = (group: (typeof lineGroups)[number]) =>
+    catalog.find((item) => item._id === group.costumeId)?.name ||
+    draft.lines[group.indexes[0]].name ||
+    (group.costumeId ? 'Mẫu đã chọn không còn trống trong kỳ thuê' : 'Chưa chọn mẫu thuê');
+  const unusedSizes = (group: (typeof lineGroups)[number]) => {
+    const item = catalog.find((item) => item._id === group.costumeId);
+    const selected = new Set(group.indexes.map((index) => draft.lines[index].size));
+    return item ? availableRentalSizes([item]).filter((size) => !selected.has(size)) : [];
+  };
+  const addSize = (group: (typeof lineGroups)[number]) => {
+    if (
+      !catalogReady ||
+      draft.lines.length >= 30 ||
+      !unusedSizes(group).length ||
+      group.indexes.some((index) => !draft.lines[index].size)
+    )
+      return;
+    const at = group.indexes[group.indexes.length - 1] + 1;
+    patch({
+      lines: [
+        ...draft.lines.slice(0, at),
+        { costumeId: group.costumeId, name: groupName(group), size: '', quantity: '1' },
+        ...draft.lines.slice(at),
+      ],
+    });
+  };
   const addRentalItem = () => {
     const next = { ...draft, ownerId: user?._id ?? draft.ownerId, preview: false };
     sessionStorage.setItem(RENTAL_DRAFT_KEY, JSON.stringify(next));
@@ -407,7 +469,7 @@ export default function NewRentalPage() {
               Thông tin thuê trang phục
             </h1>
             <p className="mt-2 text-muted-foreground">
-              Chọn mẫu, nhập số lượng và để lại thông tin liên hệ.
+              Chọn kích cỡ, nhập số lượng cho từng mẫu và để lại thông tin liên hệ.
             </p>
           </header>
           {error && (
@@ -529,7 +591,7 @@ export default function NewRentalPage() {
           )}
           {periodError ? null : loading || (!catalogReady && !catalogError) ? (
             <p role="status">Đang kiểm tra mẫu còn trống…</p>
-          ) : catalogError || !catalog.length ? (
+          ) : catalogError || (!catalog.length && !draft.lines.some((row) => row.costumeId)) ? (
             <section className={customer ? 'customer-order-surface' : 'rounded-xl border p-5'}>
               <p role={catalogError ? 'alert' : undefined}>
                 {catalogError ||
@@ -555,11 +617,16 @@ export default function NewRentalPage() {
                 Kiểm tra yêu cầu thuê
               </h2>
               <ul className="space-y-2">
-                {draft.lines.map((row, index) => (
-                  <li key={index}>
-                    {catalog.find((item) => item._id === row.costumeId)?.name ??
-                      'Mẫu chưa xác định'}{' '}
-                    · cỡ {row.size} · {row.quantity} món
+                {lineGroups.map((group) => (
+                  <li key={group.costumeId}>
+                    <strong>{groupName(group)}</strong>
+                    <ul className="pl-4">
+                      {group.indexes.map((index) => (
+                        <li key={index}>
+                          Cỡ {draft.lines[index].size} · {draft.lines[index].quantity} món
+                        </li>
+                      ))}
+                    </ul>
                   </li>
                 ))}
               </ul>
@@ -640,215 +707,283 @@ export default function NewRentalPage() {
                 >
                   Danh sách món thuê
                 </h2>
-                {customer && (
-                  <div className="customer-rental-form__column-headings" aria-hidden="true">
-                    <span>Mẫu thuê</span>
-                    <span>Kích cỡ</span>
-                    <span>Số lượng</span>
-                    <span>Giá thuê/ngày</span>
-                    <span>Tiền thuê</span>
-                    <span />
-                  </div>
-                )}
-                {draft.lines.map((row, index) => {
-                  const item = catalog.find((value) => value._id === row.costumeId);
-                  const remaining = rowAvailability(row, index);
-                  const quantity = Number(row.quantity);
-                  const lineTotal = lineEstimate(row);
+                {lineGroups.map((group, groupIndex) => {
+                  const item = catalog.find((value) => value._id === group.costumeId);
+                  const name = groupName(group);
                   return (
                     <fieldset
-                      key={index}
+                      key={group.costumeId || `empty-${groupIndex}`}
                       className={
                         customer
-                          ? 'customer-rental-form__row'
-                          : 'grid gap-3 rounded-xl bg-muted/30 p-4 sm:grid-cols-2'
+                          ? 'customer-rental-form__product'
+                          : 'space-y-3 rounded-xl border p-4'
                       }
                     >
-                      <legend className="sr-only">Món thuê {index + 1}</legend>
-                      <div
-                        className={
-                          customer ? 'customer-order-field customer-rental-form__item' : 'space-y-1'
-                        }
-                      >
-                        <label
-                          className={customer ? 'customer-rental-form__field-label' : undefined}
-                          htmlFor={`rental-item-${index}`}
-                        >
-                          Mẫu thuê {index + 1}
-                        </label>
-                        <OrderSelect
-                          id={`rental-item-${index}`}
-                          required
-                          className="min-h-11 w-full rounded-md border bg-background px-3"
-                          value={row.costumeId}
-                          onChange={(event) =>
-                            rowPatch(index, { costumeId: event.target.value, size: '' })
-                          }
-                        >
-                          <option value="">Chọn mẫu thuê</option>
-                          {row.costumeId && !item && (
-                            <option value={row.costumeId}>Mẫu không còn trống trong kỳ thuê</option>
-                          )}
-                          {catalog.map((item) => (
-                            <option key={item._id} value={item._id}>
-                              {item.name}
-                            </option>
-                          ))}
-                        </OrderSelect>
-                        {row.size && (
-                          <p>
-                            Cỡ {row.size} · còn tối đa {remaining} món cho dòng này.
-                          </p>
-                        )}
-                        {row.costumeId && (!item || (row.size && quantity > remaining)) && (
-                          <p
-                            role="alert"
-                            className={customer ? 'customer-error' : 'text-destructive'}
-                          >
-                            Lựa chọn này không đủ hàng trong kỳ thuê mới. Hãy chọn lại.
-                          </p>
-                        )}
-                      </div>
-                      <div
-                        className={
-                          customer ? 'customer-order-field customer-rental-form__size' : 'space-y-1'
-                        }
-                      >
-                        <label
-                          className={customer ? 'customer-rental-form__field-label' : undefined}
-                          htmlFor={`rental-size-${index}`}
-                        >
-                          Kích cỡ {index + 1}
-                        </label>
-                        <OrderSelect
-                          id={`rental-size-${index}`}
-                          required
-                          disabled={!item}
-                          className="min-h-11 w-full rounded-md border bg-background px-3"
-                          value={row.size}
-                          onChange={(event) => rowPatch(index, { size: event.target.value })}
-                        >
-                          <option value="">Chọn kích cỡ</option>
-                          {row.size && !item?.sizes.includes(row.size) && (
-                            <option value={row.size}>{row.size} — Không còn trống</option>
-                          )}
-                          {item?.sizes.map((size) => (
-                            <option key={size} value={size}>
-                              {customer
-                                ? size
-                                : `${size} · còn ${item.availableBySize?.[size] ?? 0}`}
-                            </option>
-                          ))}
-                        </OrderSelect>
-                      </div>
-                      <div className={customer ? 'customer-rental-form__quantity' : 'space-y-1'}>
-                        <label
-                          className={customer ? 'customer-rental-form__field-label' : undefined}
-                          htmlFor={`rental-quantity-${index}`}
-                        >
-                          Số lượng {index + 1}
-                        </label>
-                        <div>
+                      <legend className="sr-only">Mẫu thuê {groupIndex + 1}</legend>
+                      <div className="customer-rental-form__product-header">
+                        <h3>{name}</h3>
+                        {group.costumeId && (
                           <Button
                             type="button"
                             variant="ghost"
-                            aria-label={`Giảm số lượng ${index + 1}`}
-                            disabled={!row.size || !Number.isSafeInteger(quantity) || quantity <= 1}
-                            onClick={() => rowPatch(index, { quantity: String(quantity - 1) })}
+                            className={customer ? 'customer-rental-form__remove' : undefined}
+                            aria-label={`Bỏ mẫu ${name}`}
+                            title={`Bỏ mẫu ${name}`}
+                            onClick={() => {
+                              const lines = draft.lines.filter(
+                                (row) => row.costumeId !== group.costumeId,
+                              );
+                              patch({ lines: lines.length ? lines : empty(draft.ownerId).lines });
+                              if (params.get('item') === group.costumeId)
+                                setParams(
+                                  (current) => {
+                                    const next = new URLSearchParams(current);
+                                    next.delete('item');
+                                    next.delete('add');
+                                    return next;
+                                  },
+                                  { replace: true },
+                                );
+                            }}
                           >
-                            <Minus aria-hidden="true" size={18} />
+                            <Trash2 aria-hidden="true" size={20} />
                           </Button>
-                          <Input
-                            id={`rental-quantity-${index}`}
-                            required
-                            min={1}
-                            max={Math.max(1, remaining)}
-                            disabled={!row.size}
-                            step={1}
-                            type="number"
-                            value={row.quantity}
-                            onChange={(event) => rowPatch(index, { quantity: event.target.value })}
-                          />
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            aria-label={`Tăng số lượng ${index + 1}`}
-                            disabled={
-                              !row.size ||
-                              !Number.isSafeInteger(quantity) ||
-                              quantity < 1 ||
-                              quantity >= remaining
-                            }
-                            onClick={() => rowPatch(index, { quantity: String(quantity + 1) })}
-                          >
-                            <Plus aria-hidden="true" size={18} />
-                          </Button>
+                        )}
+                      </div>
+                      {!group.costumeId && (
+                        <p className="customer-caption">
+                          Chọn mẫu từ danh mục bằng nút “Thêm món thuê” bên dưới.
+                        </p>
+                      )}
+                      {customer && (
+                        <div className="customer-rental-form__column-headings" aria-hidden="true">
+                          <span>Kích cỡ</span>
+                          <span>Số lượng</span>
+                          <span>Giá thuê/ngày</span>
+                          <span>Tiền thuê</span>
+                          <span />
                         </div>
-                      </div>
-                      <div
-                        className={
-                          customer
-                            ? 'customer-rental-form__rate'
-                            : 'self-center text-sm text-muted-foreground'
-                        }
-                      >
-                        <span
-                          className={customer ? 'customer-rental-form__field-label' : 'sr-only'}
-                        >
-                          Giá thuê/ngày
-                        </span>
-                        <p>
-                          {item ? (
-                            typeof item.rentalDailyPrice === 'number' &&
-                            item.rentalDailyPrice > 0 ? (
-                              customer ? (
-                                <CustomerPrice amount={item.rentalDailyPrice} />
-                              ) : (
-                                `${rentalMoney(item.rentalDailyPrice)}/món/ngày`
-                              )
-                            ) : (
-                              'Liên hệ studio để cấu hình giá'
+                      )}
+                      {group.indexes.map((index) => {
+                        const row = draft.lines[index];
+                        const remaining = rowAvailability(row, index);
+                        const quantity = Number(row.quantity);
+                        const lineTotal = lineEstimate(row);
+                        const sizes = item
+                          ? availableRentalSizes([item]).filter(
+                              (size) =>
+                                size === row.size ||
+                                !group.indexes.some(
+                                  (other) => other !== index && draft.lines[other].size === size,
+                                ),
                             )
-                          ) : (
-                            'Chọn mẫu trước'
-                          )}
-                        </p>
-                      </div>
-                      <div className={customer ? 'customer-rental-form__line-total' : undefined}>
-                        <span
-                          className={customer ? 'customer-rental-form__field-label' : 'sr-only'}
-                        >
-                          Tiền thuê
-                        </span>
-                        <p>
-                          {lineTotal === null ? (
-                            item ? (
-                              'Liên hệ studio'
-                            ) : (
-                              '—'
-                            )
-                          ) : customer ? (
-                            <CustomerPrice amount={lineTotal} />
-                          ) : (
-                            rentalMoney(lineTotal)
-                          )}
-                        </p>
-                      </div>
-                      {(customer || draft.lines.length > 1) && (
+                          : [];
+                        return (
+                          <fieldset
+                            key={index}
+                            className={
+                              customer
+                                ? 'customer-rental-form__row'
+                                : 'grid gap-3 rounded-xl bg-muted/30 p-4 sm:grid-cols-2'
+                            }
+                          >
+                            <legend className="sr-only">Món thuê {index + 1}</legend>
+                            <div
+                              className={
+                                customer
+                                  ? 'customer-order-field customer-rental-form__size'
+                                  : 'space-y-1'
+                              }
+                            >
+                              <label
+                                className={
+                                  customer ? 'customer-rental-form__field-label' : undefined
+                                }
+                                htmlFor={`rental-size-${index}`}
+                              >
+                                Kích cỡ <span className="sr-only">{index + 1}</span>
+                              </label>
+                              <OrderSelect
+                                id={`rental-size-${index}`}
+                                aria-label={`Kích cỡ ${index + 1}`}
+                                required
+                                disabled={!item}
+                                className="min-h-11 w-full rounded-md border bg-background px-3"
+                                value={row.size}
+                                onChange={(event) => rowPatch(index, { size: event.target.value })}
+                              >
+                                <option value="">Chọn kích cỡ</option>
+                                {row.size && !sizes.includes(row.size) && (
+                                  <option value={row.size}>{row.size} — Không còn trống</option>
+                                )}
+                                {sizes.map((size) => (
+                                  <option key={size} value={size}>
+                                    {customer
+                                      ? size
+                                      : `${size} · còn ${item?.availableBySize?.[size] ?? 0}`}
+                                  </option>
+                                ))}
+                              </OrderSelect>
+                              {row.size && <p className="customer-caption">Còn {remaining} món</p>}
+                            </div>
+                            <div
+                              className={customer ? 'customer-rental-form__quantity' : 'space-y-1'}
+                            >
+                              <label
+                                className={
+                                  customer ? 'customer-rental-form__field-label' : undefined
+                                }
+                                htmlFor={`rental-quantity-${index}`}
+                              >
+                                Số lượng <span className="sr-only">{index + 1}</span>
+                              </label>
+                              <div>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  aria-label={`Giảm số lượng ${index + 1}`}
+                                  disabled={
+                                    !row.size || !Number.isSafeInteger(quantity) || quantity <= 1
+                                  }
+                                  onClick={() =>
+                                    rowPatch(index, { quantity: String(quantity - 1) })
+                                  }
+                                >
+                                  <Minus aria-hidden="true" size={18} />
+                                </Button>
+                                <Input
+                                  id={`rental-quantity-${index}`}
+                                  aria-label={`Số lượng ${index + 1}`}
+                                  required
+                                  min={1}
+                                  max={Math.max(1, remaining)}
+                                  disabled={!row.size}
+                                  step={1}
+                                  type="number"
+                                  value={row.quantity}
+                                  onChange={(event) =>
+                                    rowPatch(index, { quantity: event.target.value })
+                                  }
+                                />
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  aria-label={`Tăng số lượng ${index + 1}`}
+                                  disabled={
+                                    !row.size ||
+                                    !Number.isSafeInteger(quantity) ||
+                                    quantity < 1 ||
+                                    quantity >= remaining
+                                  }
+                                  onClick={() =>
+                                    rowPatch(index, { quantity: String(quantity + 1) })
+                                  }
+                                >
+                                  <Plus aria-hidden="true" size={18} />
+                                </Button>
+                              </div>
+                            </div>
+                            <div
+                              className={
+                                customer
+                                  ? 'customer-rental-form__rate'
+                                  : 'self-center text-sm text-muted-foreground'
+                              }
+                            >
+                              <span
+                                className={
+                                  customer ? 'customer-rental-form__field-label' : 'sr-only'
+                                }
+                              >
+                                Giá thuê/ngày
+                              </span>
+                              <p>
+                                {item ? (
+                                  typeof item.rentalDailyPrice === 'number' &&
+                                  item.rentalDailyPrice > 0 ? (
+                                    customer ? (
+                                      <CustomerPrice amount={item.rentalDailyPrice} />
+                                    ) : (
+                                      `${rentalMoney(item.rentalDailyPrice)}/món/ngày`
+                                    )
+                                  ) : (
+                                    'Liên hệ studio để cấu hình giá'
+                                  )
+                                ) : (
+                                  'Chọn mẫu trước'
+                                )}
+                              </p>
+                            </div>
+                            <div
+                              className={customer ? 'customer-rental-form__line-total' : undefined}
+                            >
+                              <span
+                                className={
+                                  customer ? 'customer-rental-form__field-label' : 'sr-only'
+                                }
+                              >
+                                Tiền thuê
+                              </span>
+                              <p>
+                                {lineTotal === null ? (
+                                  item ? (
+                                    'Liên hệ studio'
+                                  ) : (
+                                    '—'
+                                  )
+                                ) : customer ? (
+                                  <CustomerPrice amount={lineTotal} />
+                                ) : (
+                                  rentalMoney(lineTotal)
+                                )}
+                              </p>
+                            </div>
+                            {group.indexes.length > 1 && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                className={customer ? 'customer-rental-form__remove' : undefined}
+                                aria-label={`Bỏ size ${index + 1} của ${name}`}
+                                title={`Bỏ size ${row.size || index + 1}`}
+                                onClick={() =>
+                                  patch({
+                                    lines: draft.lines.filter((_, position) => position !== index),
+                                  })
+                                }
+                              >
+                                <Trash2 aria-hidden="true" size={20} />
+                              </Button>
+                            )}
+                            {row.costumeId && (!item || (row.size && quantity > remaining)) && (
+                              <p
+                                role="alert"
+                                className={
+                                  customer
+                                    ? 'customer-error customer-rental-form__row-error'
+                                    : 'text-destructive sm:col-span-2'
+                                }
+                              >
+                                Lựa chọn này không đủ hàng trong kỳ thuê mới. Hãy chọn lại.
+                              </p>
+                            )}
+                          </fieldset>
+                        );
+                      })}
+                      {group.costumeId && (
                         <Button
                           type="button"
-                          variant="ghost"
-                          className={customer ? 'customer-rental-form__remove' : undefined}
-                          aria-label={`Bỏ món ${index + 1}`}
-                          disabled={draft.lines.length === 1}
-                          onClick={() =>
-                            patch({
-                              lines: draft.lines.filter((_, position) => position !== index),
-                            })
+                          variant="outline"
+                          className={customer ? 'customer-rental-form__add-size' : undefined}
+                          aria-label={`Thêm size và số lượng cho ${name}`}
+                          disabled={
+                            !catalogReady ||
+                            draft.lines.length >= 30 ||
+                            !unusedSizes(group).length ||
+                            group.indexes.some((index) => !draft.lines[index].size)
                           }
+                          onClick={() => addSize(group)}
                         >
-                          <Trash2 aria-hidden="true" size={20} />
-                          {!customer && `Bỏ món ${index + 1}`}
+                          <Plus aria-hidden="true" size={18} /> Thêm size và số lượng
                         </Button>
                       )}
                     </fieldset>
@@ -981,18 +1116,28 @@ export default function NewRentalPage() {
                 <p className="customer-rental-form__summary-empty">Chưa chọn món thuê.</p>
               ) : (
                 <ul>
-                  {draft.lines
-                    .filter((row) => row.costumeId)
-                    .map((row, index) => {
-                      const item = catalog.find((item) => item._id === row.costumeId);
-                      const total = catalogReady ? lineEstimate(row) : null;
+                  {lineGroups
+                    .filter((group) => group.costumeId)
+                    .map((group) => {
+                      const item = catalog.find((item) => item._id === group.costumeId);
+                      const rows = group.indexes.map((index) => draft.lines[index]);
+                      const quantity = rows.reduce(
+                        (sum, row) => sum + (Number(row.quantity) || 0),
+                        0,
+                      );
+                      const total =
+                        catalogReady && rows.every((row) => lineEstimate(row) !== null)
+                          ? rows.reduce((sum, row) => sum + lineEstimate(row)!, 0)
+                          : null;
                       return (
-                        <li key={index}>
+                        <li key={group.costumeId}>
                           <div>
-                            <h4>{item?.name || 'Mẫu đã chọn'}</h4>
-                            <p>
-                              Size {row.size || 'chưa chọn'} · {row.quantity || '—'} món
-                            </p>
+                            <h4>{groupName(group)}</h4>
+                            {rows.map((row, index) => (
+                              <p key={index}>
+                                Size {row.size || 'chưa chọn'} · {row.quantity || '—'} món
+                              </p>
+                            ))}
                           </div>
                           <p className="customer-rental-form__summary-line-total">
                             {total === null ? 'Liên hệ studio' : <CustomerPrice amount={total} />}
@@ -1000,7 +1145,7 @@ export default function NewRentalPage() {
                           {item?.rentalDailyPrice != null && item.rentalDailyPrice > 0 && days && (
                             <p className="customer-rental-form__summary-formula">
                               {item.rentalDailyPrice.toLocaleString('vi-VN')} ₫/ngày ×{' '}
-                              {row.quantity || '—'} món × {days} ngày
+                              {quantity || '—'} món × {days} ngày
                             </p>
                           )}
                         </li>

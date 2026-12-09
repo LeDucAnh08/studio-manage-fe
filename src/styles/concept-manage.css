@@ -60,6 +60,42 @@
 }
 
 /* Editor modal */
+[data-ui='dialog-content'].concept-manage-modal,
+:root[data-app-surface='staff'] [data-ui='dialog-content'].concept-manage-modal {
+  display: flex;
+  flex-direction: column;
+  width: calc(100vw - 32px);
+  max-width: 1024px;
+  height: min(800px, calc(100dvh - 32px));
+  overflow: hidden;
+}
+.concept-manage-modal > [data-ui='dialog-header'] {
+  flex-shrink: 0;
+}
+.concept-manage-modal .concept-manage-dialog,
+.concept-manage-modal .concept-manage-editor,
+.concept-manage-modal .concept-manage-fields,
+.concept-manage-modal .concept-manage-tab-layout {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.concept-manage-modal .concept-manage-tabs {
+  flex-shrink: 0;
+}
+.concept-manage-modal .concept-manage-panel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.concept-manage-modal .concept-manage-actions {
+  position: static;
+  flex-shrink: 0;
+}
 .concept-manage-modal-title {
   display: inline-flex;
   align-items: center;
@@ -126,7 +162,7 @@
   border-bottom-color: hsl(var(--primary));
 }
 .concept-manage-panel {
-  padding: 22px 0 8px;
+  padding: 22px 16px 8px 0;
 }
 .concept-manage-panel[data-state='inactive'] {
   display: none;
@@ -287,7 +323,7 @@
   flex-wrap: wrap;
   padding: 14px 0;
   border-top: 1px solid hsl(var(--border));
-  background: hsl(var(--background));
+  background: transparent;
 }
 .concept-manage-actions > span {
   font-size: 12px;

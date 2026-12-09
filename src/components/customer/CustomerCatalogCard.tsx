@@ -3,6 +3,7 @@ import { ArrowRight, Shirt, Sparkles } from 'lucide-react';
 import type { RentalCatalogItem } from '../../types';
 import { clientPortalEnabled } from '../../config/features';
 import { rentalDayCount } from '../../utils/rentalPeriod';
+import { availableRentalSizes } from '../../utils/rentalSizes';
 import { CustomerButton } from './CustomerButton';
 import { CustomerPrice } from './CustomerPrice';
 import { CustomerStatusBadge } from './CustomerStatusBadge';
@@ -10,7 +11,6 @@ import { CustomerImage } from './CustomerImage';
 import '../../styles/customer-catalog.css';
 
 const genderLabel = { male: 'Nam', female: 'Nữ', unisex: 'Nam / Nữ' };
-const sizeOrder = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL', 'FREE'];
 
 export function CustomerCatalogCard({
   item,
@@ -27,13 +27,7 @@ export function CustomerCatalogCard({
   const dailyPrice = item.rentalDailyPrice;
   const hasDailyPrice =
     typeof dailyPrice === 'number' && Number.isFinite(dailyPrice) && dailyPrice >= 0;
-  const sizes = item.sizes
-    .filter((size) => !item.availableBySize || item.availableBySize[size] > 0)
-    .sort((a, b) => {
-      const left = sizeOrder.indexOf(a);
-      const right = sizeOrder.indexOf(b);
-      return left >= 0 && right >= 0 ? left - right : a.localeCompare(b, 'vi', { numeric: true });
-    });
+  const sizes = availableRentalSizes([item]);
   const rentalParams = new URLSearchParams({ item: item._id, receiveDate, returnDate });
   if (addingToRental) rentalParams.set('add', '1');
   return (

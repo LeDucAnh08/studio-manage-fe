@@ -297,7 +297,6 @@ describe('date-first rental catalog', () => {
     expect(screen.queryByText('999.000 ₫')).not.toBeInTheDocument();
     expect(screen.queryByText('Minh hoạ nhóm hàng')).not.toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('Kích cỡ'), { target: { value: 'M' } });
     fireEvent.change(screen.getByLabelText('Giá/ngày từ (đ)'), { target: { value: '100000' } });
     fireEvent.change(screen.getByLabelText('Giá/ngày đến (đ)'), { target: { value: '200000' } });
     fireEvent.click(
@@ -310,6 +309,7 @@ describe('date-first rental catalog', () => {
         name: /^Trang phục khác\b/,
       }),
     );
+    fireEvent.change(screen.getByLabelText('Kích cỡ'), { target: { value: 'M' } });
     fireEvent.submit(
       screen.getByRole('button', { name: 'Tìm sản phẩm', hidden: true }).closest('form')!,
     );
@@ -338,6 +338,175 @@ describe('date-first rental catalog', () => {
     fireEvent.click(screen.getByRole('link', { name: `Chọn mẫu ${item.name}` }));
     expect(screen.getByTestId('location')).toHaveTextContent(
       `/rental/start?item=outfit-1&${periodQuery}`,
+    );
+  });
+
+  it('requires a specific category and shows only its available sizes in order', async () => {
+    const choices: RentalCatalogItem[] = [
+      {
+        ...item,
+        category: 'Áo dài',
+        sizes: ['XXL', 'S', 'L', 'M'],
+        availableBySize: { XXL: 1, S: 0, L: 2, M: 3 },
+      },
+      {
+        ...item,
+        _id: 'dress-2',
+        name: 'Áo dài nhỏ',
+        category: 'áo dài',
+        sizes: ['XS', 'M'],
+        availableBySize: { XS: 1, M: 1 },
+      },
+      {
+        ...item,
+        _id: 'shoes',
+        name: 'Giày thuê',
+        itemKind: 'accessory',
+        category: 'Giày',
+        sizes: ['40', '38', '36'],
+        availableBySize: { 40: 2, 38: 0, 36: 3 },
+      },
+      {
+        ...item,
+        _id: 'scarf',
+        name: 'Khăn thuê',
+        itemKind: 'accessory',
+        category: 'Áo dài',
+        sizes: ['FREE'],
+        availableBySize: { FREE: 2 },
+      },
+    ];
+    vi.mocked(costumeService.getPublicCatalog).mockImplementation(async (filters) =>
+      choices.filter((product) => !filters.size || !!product.availableBySize?.[filters.size]),
+    );
+    renderCatalog(periodQuery);
+    await screen.findByRole('heading', { name: item.name });
+    const size = screen.getByLabelText('Kích cỡ');
+    const options = () =>
+      within(size)
+        .getAllByRole('option')
+        .map((option) => (option as HTMLOptionElement).value);
+    expect(size).toBeDisabled();
+    expect(options()).toEqual(['']);
+    expect(size).toHaveAccessibleDescription('Chọn một danh mục để xem kích cỡ phù hợp.');
+    const kinds = screen.getByRole('group', { name: 'Nhóm hàng' });
+    fireEvent.click(within(kinds).getByRole('button', { name: /^Trang phục\b/ }));
+    expect(size).toBeDisabled();
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Danh mục trang phục' })).getByRole('button', {
+        name: /^Áo dài\b/i,
+      }),
+    );
+    expect(size).toBeEnabled();
+    expect(options()).toEqual(['', 'XS', 'M', 'L', 'XXL']);
+    fireEvent.change(size, { target: { value: 'M' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Xem mẫu còn trống' }));
+    await waitFor(() =>
+      expect(costumeService.getPublicCatalog).toHaveBeenLastCalledWith({
+        receiveDate,
+        returnDate,
+        size: 'M',
+      }),
+    );
+    await waitFor(() => expect(size).toBeEnabled());
+    expect(options()).toEqual(['', 'XS', 'M', 'L', 'XXL']);
+    // A size filter must not remove other categories or carry clothing sizes into footwear.
+    fireEvent.click(within(kinds).getByRole('button', { name: /^Phụ kiện\b/ }));
+    await waitFor(() =>
+      expect(costumeService.getPublicCatalog).toHaveBeenLastCalledWith({ receiveDate, returnDate }),
+    );
+    await screen.findByRole('heading', { name: 'Giày thuê' });
+    expect(size).toBeDisabled();
+    expect(size).toHaveValue('');
+    const accessories = screen.getByRole('group', { name: 'Danh mục phụ kiện' });
+    fireEvent.click(within(accessories).getByRole('button', { name: /^Giày\b/ }));
+    expect(options()).toEqual(['', '36', '40']);
+    expect(size).toBeEnabled();
+    fireEvent.click(within(accessories).getByRole('button', { name: /^Áo dài\b/i }));
+    expect(options()).toEqual(['', 'FREE']);
+    expect(size).toHaveValue('');
+    expect(screen.getByLabelText(/Ngày nhận/)).toHaveValue(receiveDate);
+    expect(screen.getByLabelText(/Ngày trả/)).toHaveValue(returnDate);
+  });
+
+  it('keeps category choices when price filtering has no results and disables sizes for an empty category', async () => {
+    vi.mocked(costumeService.getPublicCatalog)
+      .mockResolvedValueOnce([{ ...item, category: 'Áo dài' }])
+      .mockResolvedValueOnce([]);
+    renderCatalog(periodQuery);
+    await screen.findByRole('heading', { name: item.name });
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Danh mục trang phục' })).getByRole('button', {
+        name: /^Áo dài\b/i,
+      }),
+    );
+    fireEvent.change(screen.getByLabelText('Giá/ngày từ (đ)'), { target: { value: '200000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Xem mẫu còn trống' }));
+    await waitFor(() => expect(costumeService.getPublicCatalog).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole('article')).not.toBeInTheDocument());
+    expect(screen.getByRole('group', { name: 'Danh mục trang phục' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Kích cỡ')).toHaveValue('');
+    expect(
+      within(screen.getByLabelText('Kích cỡ'))
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['Tất cả size', 'M']);
+  });
+
+  it('refreshes category sizes for new dates without carrying the previous size or losing the price filter', async () => {
+    const nextReturnDate = '2098-04-13';
+    const initial = { ...item, category: 'Áo dài' };
+    const next = { ...initial, sizes: ['L'], availableBySize: { L: 2 } };
+    vi.mocked(costumeService.getPublicCatalog).mockImplementation(async (filters) => [
+      filters.returnDate === nextReturnDate ? next : initial,
+    ]);
+    renderCatalog(periodQuery);
+    await screen.findByRole('heading', { name: item.name });
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Danh mục trang phục' })).getByRole('button', {
+        name: /^Áo dài\b/i,
+      }),
+    );
+    fireEvent.change(screen.getByLabelText('Kích cỡ'), { target: { value: 'M' } });
+    fireEvent.change(screen.getByLabelText('Giá/ngày từ (đ)'), { target: { value: '100000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Xem mẫu còn trống' }));
+    await waitFor(() => expect(screen.getByLabelText('Kích cỡ')).toBeEnabled());
+    fireEvent.change(screen.getByLabelText(/Ngày trả/), { target: { value: nextReturnDate } });
+    await waitFor(() =>
+      expect(
+        within(screen.getByLabelText('Kích cỡ')).getByRole('option', { name: 'L' }),
+      ).toBeInTheDocument(),
+    );
+    expect(screen.getByLabelText('Kích cỡ')).toHaveValue('');
+    expect(
+      within(screen.getByLabelText('Kích cỡ')).queryByRole('option', { name: 'M' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Giá/ngày từ (đ)')).toHaveValue(100000);
+    expect(costumeService.getPublicCatalog).toHaveBeenCalledWith({
+      receiveDate,
+      returnDate: nextReturnDate,
+      minPrice: 100000,
+    });
+    expect(costumeService.getPublicCatalog).toHaveBeenCalledWith({
+      receiveDate,
+      returnDate: nextReturnDate,
+    });
+  });
+
+  it('keeps the size control disabled if the selected category has no available size', async () => {
+    vi.mocked(costumeService.getPublicCatalog).mockResolvedValue([
+      { ...item, category: 'Áo dài', availableBySize: { S: 0, M: 0 } },
+    ]);
+    renderCatalog(periodQuery);
+    await screen.findByRole('heading', { name: item.name });
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Danh mục trang phục' })).getByRole('button', {
+        name: /^Áo dài\b/i,
+      }),
+    );
+    expect(screen.getByLabelText('Kích cỡ')).toBeDisabled();
+    expect(screen.getByLabelText('Kích cỡ')).toHaveAccessibleDescription(
+      'Danh mục này chưa có kích cỡ còn trống trong kỳ thuê.',
     );
   });
 

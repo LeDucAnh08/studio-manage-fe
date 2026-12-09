@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import RentalDetailPage from './RentalDetailPage';
@@ -100,6 +100,24 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('direct rental deposit checkout', () => {
+  it('groups each costume with its own size and quantity rows in the summary', async () => {
+    const order = fixture();
+    order.quote!.lines = [
+      { costumeId: 'skirt', name: 'Chân váy xếp ly caro xanh', size: 'M', quantity: 1 },
+      { costumeId: 'shirt', name: 'Sơ mi nam trắng học đường', size: 'S', quantity: 2 },
+      { costumeId: 'skirt', name: 'Chân váy xếp ly caro xanh', size: 'L', quantity: 3 },
+    ];
+    await open(order);
+    const summary = screen.getByRole('complementary', { name: 'Trang phục thuê' });
+    const items = within(summary).getAllByRole('listitem');
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent('Chân váy xếp ly caro xanh');
+    expect(within(items[0]).getByText('Cỡ M · 1 bộ')).toBeInTheDocument();
+    expect(within(items[0]).getByText('Cỡ L · 3 bộ')).toBeInTheDocument();
+    expect(items[1]).toHaveTextContent('Sơ mi nam trắng học đường');
+    expect(within(items[1]).getByText('Cỡ S · 2 bộ')).toBeInTheDocument();
+    expect(within(summary).getByText('2 ngày thuê')).toBeInTheDocument();
+  });
   it('restores the expired order into a fresh rental review when rebooking', async () => {
     const order = { ...fixture(), status: 'expired', note: 'Giữ đủ phụ kiện' };
     await open(order);

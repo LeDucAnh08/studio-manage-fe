@@ -1,13 +1,9 @@
-import { ArrowLeft, Circle, Clock3 } from 'lucide-react';
-import { Link } from 'react-router-dom';
-import { portfolioImages } from '@/assets/images/portfolio-images';
 import {
   bookingOrderStatusLabel,
   type BookingWorkflowDto,
 } from '@/services/bookingWorkflowService';
-import { CustomerImage } from './CustomerImage';
+import { CustomerOrderProfile } from './CustomerOrderProfile';
 import { CustomerPrice } from './CustomerPrice';
-import { OrderButton } from './CustomerOrderControls';
 import { BookingOrderProgress } from './BookingOrderProgress';
 import { BookingCostumeDetails } from './BookingCostumeDetails';
 import '../../styles/customer-booking-intake.css';
@@ -45,21 +41,38 @@ export function CustomerBookingIntake({
 }: CustomerBookingIntakeProps) {
   const { booking } = record;
   return (
-    <section className="customer-booking-intake" aria-labelledby="customer-intake-title">
-      <div className="customer-booking-intake__toolbar">
-        <Link className="customer-back-link customer-booking-intake__back" to={backPath}>
-          <ArrowLeft size={16} aria-hidden="true" />
-          Quay lại danh sách
-        </Link>
-        <OrderButton
-          variant="outline"
-          className="customer-booking-intake__reload"
-          disabled={busy}
-          onClick={onReload}
-        >
-          Tải lại hồ sơ
-        </OrderButton>
-      </div>
+    <CustomerOrderProfile
+      className="customer-booking-intake"
+      title="Hồ sơ chụp kỉ yếu"
+      status={bookingOrderStatusLabel(booking.status, 'intake')}
+      subtitle={`${title} · ${booking.packageName} · ${booking.members} thành viên`}
+      backTo={backPath}
+      busy={busy}
+      onReload={onReload}
+      progress={<BookingOrderProgress record={record} />}
+      facts={[
+        { label: 'Thời gian mong muốn', value: requestedTime },
+        { label: 'Thành viên', value: `${booking.members} người` },
+      ]}
+      sidebar={
+        <>
+          <p>Yêu cầu đang chờ studio xem xét. Thời gian đề xuất chưa giữ lịch.</p>
+          {booking.packageAgreement && (
+            <>
+              <CustomerPrice amount={booking.packageAgreement.total} label="Tổng tiền gói:" />
+              <CustomerPrice
+                amount={booking.packageAgreement.depositRequired}
+                label={`Tiền cọc ${booking.packageAgreement.depositPercent}%:`}
+              />
+              <p>
+                Studio kiểm tra ekip và giữ lịch {booking.packageAgreement.holdHours} giờ sau khi
+                duyệt. Bạn chưa cần thanh toán khi yêu cầu đang chờ duyệt.
+              </p>
+            </>
+          )}
+        </>
+      }
+    >
       {error && (
         <p role="alert" className="customer-order-error">
           {error}
@@ -69,13 +82,9 @@ export function CustomerBookingIntake({
       <header className="customer-booking-intake__heading">
         <p className="customer-booking-intake__eyebrow">Hồ sơ chụp kỉ yếu</p>
         <div className="customer-booking-intake__title-row">
-          <h1 id="customer-intake-title" className="customer-booking-intake__title">
+          <h2 id="customer-intake-title" className="customer-booking-intake__title">
             {booking.className?.trim() ? `Yêu cầu của lớp ${title}` : title}
-          </h1>
-          <span className="customer-booking-intake__status">
-            <Circle size={8} fill="currentColor" aria-hidden="true" />
-            {bookingOrderStatusLabel(booking.status, 'intake')}
-          </span>
+          </h2>
         </div>
         <p className="customer-booking-intake__subtitle">
           {booking.packageName} · {booking.members} thành viên
@@ -87,32 +96,6 @@ export function CustomerBookingIntake({
           <p className="mt-2 text-sm">Thợ hỗ trợ: {assignedSupportPhotographerNames.join(', ')}</p>
         )}
       </header>
-
-      <div className="customer-booking-intake__progress">
-        {booking.packageAgreement && (
-          <section className="customer-order-surface mb-6">
-            <h2 className="customer-section-title">Thông tin gói đã xác nhận</h2>
-            <p>
-              <CustomerPrice amount={booking.packageAgreement.total} label="Tổng tiền gói:" />
-            </p>
-            <p>
-              <CustomerPrice
-                amount={booking.packageAgreement.depositRequired}
-                label={`Tiền cọc ${booking.packageAgreement.depositPercent}%:`}
-              />
-            </p>
-            <p>
-              Studio kiểm tra ekip và giữ lịch {booking.packageAgreement.holdHours} giờ sau khi
-              duyệt. Bạn chưa cần thanh toán khi yêu cầu đang chờ duyệt.
-            </p>
-          </section>
-        )}
-        <BookingOrderProgress record={record} />
-        <div className="customer-booking-intake__notice">
-          <Clock3 size={16} aria-hidden="true" />
-          <p>Yêu cầu đang chờ studio xem xét. Thời gian đề xuất chưa giữ lịch.</p>
-        </div>
-      </div>
 
       <section
         className="customer-booking-intake__details"
@@ -170,13 +153,6 @@ export function CustomerBookingIntake({
               </dl>
             </div>
           </div>
-          <CustomerImage
-            className="customer-booking-intake__photo"
-            src={portfolioImages.may01381.src}
-            alt=""
-            width={640}
-            height={448}
-          />
         </div>
         {note && (
           <div className="customer-booking-intake__note">
@@ -193,6 +169,6 @@ export function CustomerBookingIntake({
       </section>
 
       <BookingCostumeDetails booking={booking} />
-    </section>
+    </CustomerOrderProfile>
   );
 }

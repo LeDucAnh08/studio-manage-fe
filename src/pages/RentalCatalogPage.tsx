@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { isAxiosError } from 'axios';
@@ -17,18 +17,8 @@ import { costumeService } from '../services/costumeService';
 import PublicSiteLayout from '../components/Layout/PublicSiteLayout';
 import type { RentalCatalogFilters, RentalCatalogItem } from '../types';
 import { rentalDayCount, validateRentalPeriod, vietnamToday } from '../utils/rentalPeriod';
+import { availableRentalSizes } from '../utils/rentalSizes';
 
-const SIZES = [
-  'XS',
-  'S',
-  'M',
-  'L',
-  'XL',
-  'XXL',
-  'XXXL',
-  'FREE',
-  ...Array.from({ length: 10 }, (_, i) => String(i + 36)),
-];
 const ITEM_KINDS = [
   { value: 'clothing', label: 'Trang phục', other: 'Trang phục khác' },
   { value: 'accessory', label: 'Phụ kiện', other: 'Phụ kiện khác' },
@@ -44,9 +34,13 @@ export default function RentalCatalogPage() {
   const periodError = validateRentalPeriod(receiveDate, returnDate);
   const periodValid = !periodError;
   const days = rentalDayCount(receiveDate, returnDate);
+  const periodKey = JSON.stringify({ receiveDate, returnDate });
+  const choicesCache = useRef<{ key: string; items: RentalCatalogItem[] } | null>(null);
   const [catalog, setCatalog] = useState({
     key: '',
     items: [] as RentalCatalogItem[],
+    choicesKey: '',
+    choices: [] as RentalCatalogItem[],
     error: '',
   });
   const requestId = useRef(0);
@@ -54,10 +48,22 @@ export default function RentalCatalogPage() {
     ? searchParams.get('kind')!
     : '';
   const selectedCategory = categoryKey(searchParams.get('category') || '');
-  const [size, setSize] = useState('');
+  const groupKey = JSON.stringify([itemKind, selectedCategory]);
+  const [sizeSelection, setSizeSelection] = useState({ group: '', value: '' });
+  const size = sizeSelection.group === groupKey ? sizeSelection.value : '';
   const [minPrice, setMinPrice] = useState('');
   const [maxPrice, setMaxPrice] = useState('');
-  const [appliedFilters, setAppliedFilters] = useState<RentalCatalogFilters>({});
+  const [filterSelection, setFilterSelection] = useState({
+    group: '',
+    filters: {} as RentalCatalogFilters,
+  });
+  const appliedFilters = useMemo(() => {
+    if (!filterSelection.filters.size || filterSelection.group === groupKey)
+      return filterSelection.filters;
+    const filters = { ...filterSelection.filters };
+    delete filters.size;
+    return filters;
+  }, [filterSelection, groupKey]);
   const [filterError, setFilterError] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(
     () => typeof window !== 'undefined' && window.matchMedia('(min-width: 744px)').matches,
@@ -67,10 +73,11 @@ export default function RentalCatalogPage() {
   const requestKey = JSON.stringify(requestFilters);
   const loading = periodValid && catalog.key !== requestKey;
   const items = periodValid && catalog.key === requestKey ? catalog.items : [];
+  const categoryItems = periodValid && catalog.choicesKey === periodKey ? catalog.choices : [];
   const error = catalog.key === requestKey ? catalog.error : '';
   const groups = ITEM_KINDS.map((kind) => {
     const grouped = new Map<string, { key: string; name: string; items: RentalCatalogItem[] }>();
-    const kindItems = items.filter((item) => item.itemKind === kind.value);
+    const kindItems = categoryItems.filter((item) => item.itemKind === kind.value);
     for (const item of kindItems) {
       const name = categoryName(item.category || '') || kind.other;
       const key = categoryKey(name);
@@ -90,13 +97,25 @@ export default function RentalCatalogPage() {
       ),
     };
   });
+  const selectedGroup = groups
+    .find((kind) => kind.value === itemKind)
+    ?.categories.find((category) => category.key === selectedCategory);
+  const sizes = availableRentalSizes(selectedGroup?.items || []);
+  const resultItems = new Map(items.map((item) => [item._id, item]));
   const visibleGroups = groups
     .filter((kind) => !itemKind || kind.value === itemKind)
     .map((kind) => ({
       ...kind,
-      categories: kind.categories.filter(
-        (category) => !selectedCategory || category.key === selectedCategory,
-      ),
+      categories: kind.categories
+        .filter((category) => !selectedCategory || category.key === selectedCategory)
+        .map((category) => ({
+          ...category,
+          items: category.items.flatMap((item) => {
+            const result = resultItems.get(item._id);
+            return result ? [result] : [];
+          }),
+        }))
+        .filter((category) => category.items.length > 0),
     }))
     .filter((kind) => kind.categories.length > 0);
   const visibleCount = visibleGroups.reduce(
@@ -104,7 +123,7 @@ export default function RentalCatalogPage() {
       sum + kind.categories.reduce((count, category) => count + category.items.length, 0),
     0,
   );
-  const selectedCategoryName = visibleGroups
+  const selectedCategoryName = groups
     .flatMap((kind) => kind.categories)
     .find((category) => category.key === selectedCategory)?.name;
   const priceCeiling = Math.max(
@@ -114,7 +133,17 @@ export default function RentalCatalogPage() {
     Number(maxPrice) || 0,
   );
 
+  const clearSize = () => {
+    setSizeSelection({ group: '', value: '' });
+    setFilterSelection((previous) => {
+      if (!previous.filters.size) return previous;
+      const filters = { ...previous.filters };
+      delete filters.size;
+      return { group: '', filters };
+    });
+  };
   const chooseGroup = (kind = '', category = '') => {
+    if (kind !== itemKind || category !== selectedCategory) clearSize();
     setSearchParams((previous) => {
       const next = new URLSearchParams(previous);
       if (kind) next.set('kind', kind);
@@ -128,20 +157,35 @@ export default function RentalCatalogPage() {
   const loadCatalog = useCallback(
     async (filters: RentalCatalogFilters, key: string) => {
       const currentRequest = ++requestId.current;
-      setCatalog({ key: '', items: [], error: '' });
+      setCatalog((previous) => ({ ...previous, key: '', items: [], error: '' }));
       try {
-        const nextItems = await costumeService.getPublicCatalog(filters);
-        if (currentRequest === requestId.current) setCatalog({ key, items: nextItems, error: '' });
+        const period = { receiveDate: filters.receiveDate, returnDate: filters.returnDate };
+        const choicesKey = JSON.stringify(period);
+        const filtered =
+          filters.size || filters.minPrice !== undefined || filters.maxPrice !== undefined;
+        const result = costumeService.getPublicCatalog(filters);
+        // Keep category/size choices independent of the currently applied filters.
+        const choices = !filtered
+          ? result
+          : choicesCache.current?.key === choicesKey
+            ? Promise.resolve(choicesCache.current.items)
+            : costumeService.getPublicCatalog(period);
+        const [nextItems, nextChoices] = await Promise.all([result, choices]);
+        if (currentRequest === requestId.current) {
+          choicesCache.current = { key: choicesKey, items: nextChoices };
+          setCatalog({ key, items: nextItems, choicesKey, choices: nextChoices, error: '' });
+        }
       } catch (requestError) {
         const message = isAxiosError<{ message?: string }>(requestError)
           ? requestError.response?.data?.message
           : undefined;
         if (currentRequest === requestId.current)
-          setCatalog({
+          setCatalog((previous) => ({
+            ...previous,
             key,
             items: [],
             error: message || 'Không tải được danh mục. Vui lòng thử lại sau.',
-          });
+          }));
       }
     },
     [setCatalog],
@@ -164,6 +208,7 @@ export default function RentalCatalogPage() {
 
   const changeDate = (name: 'receiveDate' | 'returnDate', value: string) => {
     if (addingToRental) return;
+    clearSize();
     requestId.current += 1;
     setSearchParams((previous) => {
       const next = new URLSearchParams(previous);
@@ -175,7 +220,7 @@ export default function RentalCatalogPage() {
 
   const currentFilters = (): RentalCatalogFilters => {
     const filters: RentalCatalogFilters = {};
-    if (size) filters.size = size;
+    if (selectedGroup && sizes.includes(size)) filters.size = size;
     if (minPrice.trim()) filters.minPrice = Number(minPrice);
     if (maxPrice.trim()) filters.maxPrice = Number(maxPrice);
     return filters;
@@ -197,15 +242,15 @@ export default function RentalCatalogPage() {
       return;
     }
     setFilterError('');
-    setAppliedFilters(filters);
+    setFilterSelection({ group: groupKey, filters });
   };
 
   const clearFilters = () => {
     chooseGroup();
-    setSize('');
+    setSizeSelection({ group: '', value: '' });
     setMinPrice('');
     setMaxPrice('');
-    setAppliedFilters({});
+    setFilterSelection({ group: '', filters: {} });
     setFilterError('');
   };
 
@@ -284,7 +329,7 @@ export default function RentalCatalogPage() {
         <div className="customer-catalog__workspace">
           <aside className="customer-catalog__sidebar" aria-label="Bộ lọc trang phục">
             <h2 className="customer-catalog__sidebar-title">Danh mục</h2>
-            {periodValid && !loading && !error && items.length > 0 && (
+            {categoryItems.length > 0 && (
               <div className="customer-catalog__browse">
                 <h2 className="sr-only">Chọn nhóm hàng</h2>
                 <div role="group" aria-label="Nhóm hàng" className="customer-catalog__kind-options">
@@ -297,7 +342,7 @@ export default function RentalCatalogPage() {
                   >
                     Tất cả{' '}
                     <span>
-                      {items.length}
+                      {categoryItems.length}
                       <span className="sr-only"> mẫu</span>
                     </span>
                   </CustomerButton>
@@ -381,14 +426,29 @@ export default function RentalCatalogPage() {
                 onSubmit={submitFilters}
                 className="customer-catalog__filter-form"
               >
-                <CustomerFormField label="Kích cỡ" htmlFor="catalog-size">
+                <CustomerFormField
+                  label="Kích cỡ"
+                  htmlFor="catalog-size"
+                  hint={
+                    !selectedGroup
+                      ? 'Chọn một danh mục để xem kích cỡ phù hợp.'
+                      : sizes.length === 0
+                        ? 'Danh mục này chưa có kích cỡ còn trống trong kỳ thuê.'
+                        : `Kích cỡ còn trống trong danh mục ${selectedGroup.name}.`
+                  }
+                >
                   <CustomerSelect
                     id="catalog-size"
-                    value={size}
-                    onChange={(event) => setSize(event.target.value)}
+                    value={sizes.includes(size) ? size : ''}
+                    disabled={!selectedGroup || loading || sizes.length === 0}
+                    onChange={(event) =>
+                      setSizeSelection({ group: groupKey, value: event.target.value })
+                    }
                   >
-                    <option value="">Tất cả</option>
-                    {SIZES.map((option) => (
+                    <option value="">
+                      {selectedGroup ? 'Tất cả size' : 'Chọn danh mục trước'}
+                    </option>
+                    {sizes.map((option) => (
                       <option key={option} value={option}>
                         {option}
                       </option>

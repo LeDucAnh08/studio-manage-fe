@@ -477,6 +477,27 @@
   color: var(--customer-muted);
   font-size: 12px;
 }
+.deposit-checkout .summary-items {
+  display: grid;
+  gap: 12px;
+  list-style: none;
+  margin: 14px 0;
+  padding: 0;
+}
+.deposit-checkout .summary-items li {
+  display: grid;
+  gap: 4px;
+}
+.deposit-checkout .summary-items strong {
+  font-size: 14px;
+  line-height: 1.5;
+  font-weight: 600;
+}
+.deposit-checkout .summary-items span {
+  color: var(--customer-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
 .deposit-checkout .order-facts {
   display: grid;
   gap: 10px;

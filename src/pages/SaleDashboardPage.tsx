@@ -25,7 +25,6 @@ export default function SaleDashboardPage() {
     ['upcoming', 'Lịch chụp trong 7 ngày', '/schedules'],
     ['missingStudents', 'Hồ sơ thiếu học sinh', '/workflow-bookings?service=yearbook'],
     ['rentalsDue', 'Giao / nhận trả trong 7 ngày', '/rental-orders'],
-    ['proposals', 'Đơn đặt hộ đang soạn', '/workflow-bookings?tab=proposals'],
   ];
   return (
     <section className="space-y-6 p-4 sm:p-6">
@@ -44,12 +43,6 @@ export default function SaleDashboardPage() {
           </Link>
         ))}
       </div>
-      <Link
-        to="/workflow-bookings?create=1"
-        className="inline-flex rounded-md bg-primary px-4 py-3 text-primary-foreground"
-      >
-        Tạo đơn
-      </Link>
     </section>
   );
 }

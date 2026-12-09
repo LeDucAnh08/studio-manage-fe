@@ -150,8 +150,29 @@ describe('Unified orders tabs', () => {
     };
   }
 
+  it('summarizes distinct rental models and all quantities without images or order IDs', async () => {
+    const order = rental();
+    order.thumbnailUrl = '/costume.jpg';
+    order.quote!.lines = [
+      { costumeId: 'skirt', name: 'Chân váy', size: 'M', quantity: 1 },
+      { costumeId: 'skirt', name: 'Chân váy', size: 'L', quantity: 4 },
+      { costumeId: 'shirt', name: 'Sơ mi', size: 'S', quantity: 6 },
+    ];
+    mocks.rentals.mockResolvedValue({ data: [order], pagination: { total: 1 } });
+    open('?tab=rentals');
+    const list = await screen.findByRole('list', { name: 'Danh sách đơn thuê trang phục' });
+    expect(within(list).getByRole('button')).toHaveTextContent('2 mẫu trang phục · 11 món');
+    expect(within(list).getByText('Khách thuê')).toBeInTheDocument();
+    expect(within(list).queryByRole('img')).not.toBeInTheDocument();
+    expect(list.querySelector('.customer-order-thumbnail')).toBeNull();
+    expect(list).not.toHaveTextContent('rental-1');
+    expect(list).not.toHaveTextContent('Chân váy');
+    expect(screen.getByRole('region', { name: '2 mẫu trang phục · 11 món' })).toBeInTheDocument();
+  });
+
   it('uses the same list and progress layout for rentals, selects an order and preserves its return context', async () => {
     const completed = rental('rental-2', 'completed');
+    completed.quote!.lines[0].quantity = 3;
     completed.events.push({ action: 'completed', message: 'Đã hoàn tất', at: '2026-11-16' });
     mocks.rentals.mockResolvedValue({
       data: [rental(), completed],
@@ -159,13 +180,13 @@ describe('Unified orders tabs', () => {
     });
     open('?tab=rentals');
     const list = await screen.findByRole('list', { name: 'Danh sách đơn thuê trang phục' });
-    const first = screen.getByRole('region', { name: 'Áo dài trắng' });
+    const first = screen.getByRole('region', { name: '1 mẫu trang phục · 2 món' });
     expect(within(first).getByText('Tiến độ đơn')).toBeInTheDocument();
     expect(within(first).getAllByText('Chờ nhận đồ')[0]).toBeInTheDocument();
     expect(within(first).getByText('13/11/2026')).toBeInTheDocument();
     expect(within(first).queryByText('12/11/2026')).not.toBeInTheDocument();
-    fireEvent.click(within(list).getByRole('button', { name: /Vest xanh/ }));
-    const second = screen.getByRole('region', { name: 'Vest xanh' });
+    fireEvent.click(within(list).getByRole('button', { name: /1 mẫu trang phục · 3 món/ }));
+    const second = screen.getByRole('region', { name: '1 mẫu trang phục · 3 món' });
     expect(within(second).getAllByText('Hoàn tất')[0]).toBeInTheDocument();
     expect(within(second).getByText('16/11/2026')).toBeInTheDocument();
     expect(within(second).getByRole('link', { name: 'Xem hồ sơ đầy đủ' })).toHaveAttribute(
@@ -262,7 +283,7 @@ describe('Unified orders tabs', () => {
     fireEvent.change(screen.getByLabelText('Trạng thái'), {
       target: { value: 'ready_for_pickup' },
     });
-    await screen.findByRole('region', { name: 'Áo dài trắng' });
+    await screen.findByRole('region', { name: '1 mẫu trang phục · 2 món' });
     expect(mocks.rentals).toHaveBeenLastCalledWith(1, 'ready_for_pickup');
     expect(screen.getByTestId('url')).not.toHaveTextContent('order=');
     fireEvent.click(screen.getByRole('button', { name: 'Sau' }));

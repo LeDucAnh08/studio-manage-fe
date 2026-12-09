@@ -74,18 +74,15 @@ describe('customer concept order profile', () => {
   it('shows a yearbook-style profile with contact details, progress, financial summary and a contextual Back link', async () => {
     open();
     expect(
-      await screen.findByRole('heading', { level: 1, name: 'Chân dung Tự nhiên' }),
+      await screen.findByRole('heading', { level: 1, name: 'Hồ sơ chụp concept' }),
     ).toBeInTheDocument();
     expect(screen.getByText('Hồ sơ chụp concept')).toBeInTheDocument();
-    expect(screen.getByText('Mai Anh')).toBeInTheDocument();
-    expect(screen.getByText('0912345678')).toBeInTheDocument();
-    expect(screen.getByText('Phiên bản hồ sơ 3')).toBeInTheDocument();
+    expect(screen.getByText(/Người liên hệ: Mai Anh/)).toBeInTheDocument();
+    expect(screen.getByText(/Người liên hệ:.*0912345678/)).toBeInTheDocument();
+    expect(screen.queryByText('Phiên bản hồ sơ 3')).not.toBeInTheDocument();
     const progress = screen.getByRole('region', { name: 'Tiến độ đơn' });
     expect(progress.querySelector('[aria-current="step"]')).toHaveTextContent('Đã cọc');
-    expect(screen.getByRole('link', { name: 'Quay lại danh sách' })).toHaveAttribute(
-      'href',
-      returnTo,
-    );
+    expect(screen.getByRole('link', { name: 'Đơn của tôi' })).toHaveAttribute('href', returnTo);
     expect(screen.getByRole('link', { name: 'Ảnh mẫu tham khảo' })).toHaveAttribute(
       'href',
       'https://example.com/reference',

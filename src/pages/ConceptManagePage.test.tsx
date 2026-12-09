@@ -60,18 +60,15 @@ beforeEach(() => {
 });
 
 describe('concept management table', () => {
-  it('lists real concepts in a table with status and public links only for visible ones', async () => {
+  it('lists real concepts with status and edit controls without customer-page links', async () => {
     await open();
     expect(screen.getByRole('heading', { level: 1, name: 'Quản lý concept' })).toBeInTheDocument();
     expect(table().getByText('Chân dung cá nhân')).toBeInTheDocument();
     expect(table().getByText('Đang mở')).toBeInTheDocument();
     expect(table().getByText('Đang ẩn')).toBeInTheDocument();
-    expect(
-      table().getByRole('link', { name: 'Xem trang khách của Chân dung cá nhân' }),
-    ).toHaveAttribute('href', '/concept-booking?concept=portrait');
-    expect(
-      table().queryByRole('link', { name: 'Xem trang khách của Áo dài' }),
-    ).not.toBeInTheDocument();
+    expect(table().queryByRole('link', { name: /Xem trang khách/ })).not.toBeInTheDocument();
+    expect(table().getByRole('button', { name: 'Sửa concept Chân dung cá nhân' })).toBeEnabled();
+    expect(table().getByRole('button', { name: 'Sửa concept Áo dài' })).toBeEnabled();
     expect(screen.queryByText('Hồ sơ thợ')).not.toBeInTheDocument();
     expect(screen.queryByText('Giờ Studio')).not.toBeInTheDocument();
     expect(table().queryByRole('button', { name: /Xoá|Xóa/ })).not.toBeInTheDocument();

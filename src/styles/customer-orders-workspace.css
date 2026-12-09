@@ -132,6 +132,12 @@
 .customer-orders-list__items button > :not(.customer-order-thumbnail) {
   grid-column: 2;
 }
+.customer-orders-list__items button.customer-orders-list__item--text {
+  grid-template-columns: minmax(0, 1fr);
+}
+.customer-orders-list__items button.customer-orders-list__item--text > * {
+  grid-column: 1;
+}
 .customer-orders-list__items button:hover {
   background: var(--customer-surface-soft);
 }

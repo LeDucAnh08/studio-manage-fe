@@ -140,7 +140,7 @@ export default function SaleProposalsPage({ embedded = false }: { embedded?: boo
     typeof returnTo === 'string' &&
     (returnTo === '/workflow-bookings' || returnTo.startsWith('/workflow-bookings?'))
       ? returnTo
-      : '/workflow-bookings?tab=proposals';
+      : '/workflow-bookings';
   const remove = async () => {
     if (!item || busy) return;
     setDeleteOpen(false);

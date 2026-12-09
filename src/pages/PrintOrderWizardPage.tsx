@@ -444,16 +444,16 @@ export default function PrintOrderWizardPage() {
 
       {step !== 'payment' && (
         <div className="flex flex-wrap gap-2 text-sm">
-          {[
+          {([
             ['select', isAlbumMode ? '1. Chọn ảnh final' : '1. Tải ảnh lên'],
             ['configure', `2. Cấu hình & Giỏ hàng (${cart.length})`],
             ['checkout', '3. Giao nhận & Xác nhận'],
-          ].map(([key, label]) => (
+          ] as const).map(([key, label]) => (
             <button
               key={key}
               type="button"
               onClick={() => {
-                if (key === 'select' || cart.length > 0) setStep(key as any);
+                if (key === 'select' || cart.length > 0) setStep(key);
               }}
               className={`rounded-lg border px-3 py-1.5 font-medium ${
                 step === key ? 'bg-primary text-primary-foreground border-primary' : 'bg-card'
@@ -950,7 +950,7 @@ export default function PrintOrderWizardPage() {
                 disabled={simulating}
                 onClick={() => void handleSimulatePayment()}
               >
-                {simulating ? 'Đang xác nhận…' : 'Mô phỏng thanh toán SePay (Test)'}
+                {simulating ? 'Đang xác nhận…' : 'Giả lập thanh toán'}
               </OrderButton>
             </div>
           )}

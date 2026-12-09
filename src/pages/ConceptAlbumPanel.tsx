@@ -234,9 +234,11 @@ function Gallery({
 export default function ConceptAlbumPanel({
   order,
   onOrderChange,
+  showDeliveryLink = true,
 }: {
   order: ConceptOrder;
   onOrderChange: () => void;
+  showDeliveryLink?: boolean;
 }) {
   const customer = useCustomerAppearance();
   const id = order._id;
@@ -354,7 +356,7 @@ export default function ConceptAlbumPanel({
           </span>
         )}
       </div>
-      {order.isOwner && (
+      {order.isOwner && showDeliveryLink && (
         <div className="space-y-2">
           <Button asChild>
             <Link to={`/account/concept-orders/${id}/delivery`}>Xem ảnh bàn giao</Link>

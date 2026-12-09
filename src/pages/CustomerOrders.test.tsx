@@ -727,8 +727,8 @@ describe('Customer order presentation preserves workflow contracts', () => {
     expect(
       screen.getByText('Yêu cầu đang chờ studio xem xét. Thời gian đề xuất chưa giữ lịch.'),
     ).toBeInTheDocument();
-    const back = screen.getByRole('link', { name: /Quay lại danh sách/ });
-    expect(screen.getAllByRole('link', { name: /Quay lại danh sách/ })).toHaveLength(1);
+    const back = screen.getByRole('link', { name: 'Đơn của tôi' });
+    expect(screen.getAllByRole('link', { name: 'Đơn của tôi' })).toHaveLength(1);
     expect(back).toHaveAttribute('href', '/account/orders?tab=bookings');
     expect(screen.getAllByRole('button', { name: 'Tải lại hồ sơ' })).toHaveLength(1);
     expect(screen.queryByText(/Phiên bản hồ sơ|₫/)).not.toBeInTheDocument();
@@ -998,9 +998,13 @@ describe('Customer order presentation preserves workflow contracts', () => {
 
   it('keeps rental size/quantity/period prices and both due and refund rows including zero', async () => {
     renderRental();
-    await screen.findByRole('heading', { name: 'Khách thuê thử' });
-    expect(screen.getAllByText('Áo dài · cỡ M · 2 món')).toHaveLength(2);
+    await screen.findByRole('heading', { name: 'Đơn thuê trang phục' });
+    expect(screen.getByRole('list', { name: 'Trang phục trong đơn' })).toHaveTextContent('Áo dài');
+    expect(screen.getByText('Cỡ M · 2 món')).toBeInTheDocument();
     expect(screen.getByText(/Đơn giá kỳ thuê ban đầu:/)).toHaveTextContent('100.000 ₫');
+    expect(screen.getByText('Cọc bảo đảm theo đơn:').closest('.customer-price')).toHaveTextContent(
+      '500.000 ₫',
+    );
     expect(screen.getByText('Còn thu')).toBeInTheDocument();
     expect(screen.getByText('Cần hoàn')).toBeInTheDocument();
     expect(screen.getAllByText('0 ₫')).toHaveLength(2);
@@ -1014,7 +1018,7 @@ describe('Customer order presentation preserves workflow contracts', () => {
     const pending = deferred<RentalOrder>();
     mocks.rentalAct.mockReturnValue(pending.promise);
     renderRental();
-    await screen.findByRole('heading', { name: 'Khách thuê thử' });
+    await screen.findByRole('heading', { name: 'Đơn thuê trang phục' });
     fireEvent.change(screen.getByLabelText('Ngày trả gia hạn'), {
       target: { value: extensionDate },
     });
@@ -1051,7 +1055,7 @@ describe('Customer order presentation preserves workflow contracts', () => {
     mocks.rentalGet.mockResolvedValue(rentalFixture('awaiting_deposit'));
     mocks.rentalAct.mockRejectedValue(apiFailure('Chưa gửi được yêu cầu'));
     renderRental();
-    await screen.findByRole('heading', { name: 'Khách thuê thử' });
+    await screen.findByRole('heading', { name: 'Đơn thuê trang phục' });
     expect(screen.queryByLabelText('Ngày trả gia hạn')).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Lý do thay đổi đơn thuê'), {
       target: { value: '  Hủy trước giao  ' },
@@ -1088,7 +1092,7 @@ describe('Customer order presentation preserves workflow contracts', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Tôi đồng ý báo giá thuê 2' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Phiên bản đã thay đổi');
     expect(mocks.rentalAct).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Tải lại đơn thuê' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tải lại hồ sơ' }));
     const accepted = rentalFixture('awaiting_deposit');
     accepted.version = 8;
     accepted.quote!.version = 3;
@@ -1151,7 +1155,7 @@ describe('Customer order presentation preserves workflow contracts', () => {
     const rentalPath = `/rental/start?item=costume-1&receiveDate=${futureDate()}&returnDate=${futureDate()}`;
     const first = renderPage(<NewRentalPage />, rentalPath, '/rental/start');
     expect(document.querySelectorAll('input[type="date"]')).toHaveLength(2);
-    await screen.findByLabelText('Mẫu thuê 1');
+    await screen.findByRole('group', { name: 'Mẫu thuê 1' });
     fireEvent.change(screen.getByLabelText('Kích cỡ 1'), { target: { value: 'M' } });
     fireEvent.change(screen.getByLabelText('Số lượng 1'), { target: { value: '2' } });
     fireEvent.change(screen.getByLabelText('Người liên hệ'), {

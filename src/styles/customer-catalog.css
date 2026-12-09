@@ -221,6 +221,19 @@
   height: 24px;
   margin-top: 8px;
 }
+/* One shared track stays behind both overlapping range thumbs. */
+.customer-catalog__range-controls::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  left: 8px;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--customer-primary);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
 .customer-catalog__range-controls input[type='range'] {
   position: absolute;
   inset: 0;
@@ -234,12 +247,12 @@
 .customer-catalog__range-controls input::-webkit-slider-runnable-track {
   height: 3px;
   border-radius: 3px;
-  background: var(--customer-primary);
+  background: transparent;
 }
 .customer-catalog__range-controls input::-webkit-slider-thumb {
   width: 16px;
   height: 16px;
-  margin-top: -6px;
+  margin-top: -6.5px;
   border: 2px solid var(--customer-primary);
   border-radius: 50%;
   appearance: none;
@@ -249,7 +262,7 @@
 }
 .customer-catalog__range-controls input::-moz-range-track {
   height: 3px;
-  background: var(--customer-primary);
+  background: transparent;
 }
 .customer-catalog__range-controls input::-moz-range-thumb {
   width: 14px;

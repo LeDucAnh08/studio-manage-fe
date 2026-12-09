@@ -274,18 +274,6 @@ export default function ConceptManagePage() {
       className: 'whitespace-nowrap',
       render: (item) => (
         <span className="staff-row-actions">
-          {item.active && (
-            <Button asChild variant="link" size="sm" className="staff-row-action">
-              <a
-                href={`/concept-booking?concept=${item._id}`}
-                target="_blank"
-                rel="noreferrer"
-                aria-label={`Xem trang khách của ${item.name}`}
-              >
-                Xem trang khách
-              </a>
-            </Button>
-          )}
           <Button
             variant="link"
             size="sm"
@@ -329,11 +317,7 @@ export default function ConceptManagePage() {
         title="Quản lý concept"
         description="Quản lý nội dung, hình ảnh và trạng thái hiển thị của concept."
         action={
-          <Button
-            variant="gradient"
-            disabled={!concepts}
-            onClick={() => openEditor(emptyForm())}
-          >
+          <Button variant="gradient" disabled={!concepts} onClick={() => openEditor(emptyForm())}>
             <Plus />
             Thêm concept
           </Button>
@@ -404,6 +388,7 @@ export default function ConceptManagePage() {
           </span>
         }
         description="Trạng thái hiển thị và nội dung chỉ áp dụng sau khi lưu."
+        contentClassName="concept-manage-modal"
         className="concept-manage concept-manage-dialog"
       >
         <form
@@ -421,7 +406,11 @@ export default function ConceptManagePage() {
           )}
           <fieldset className="concept-manage-fields" disabled={busy}>
             <legend className="sr-only">Nội dung concept</legend>
-            <Tabs.Root value={section} onValueChange={setSection}>
+            <Tabs.Root
+              className="concept-manage-tab-layout"
+              value={section}
+              onValueChange={setSection}
+            >
               <Tabs.List className="concept-manage-tabs" aria-label="Nội dung concept">
                 {sections.map(([key, label]) => (
                   <Tabs.Trigger key={key} value={key} type="button">
