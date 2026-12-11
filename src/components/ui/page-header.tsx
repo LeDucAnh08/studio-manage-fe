@@ -7,6 +7,7 @@ interface PageHeaderProps {
   description?: string;
   action?: ReactNode;
   className?: string;
+  as?: 'h1' | 'h2' | 'h3';
 }
 
 export const PageHeader = ({
@@ -15,20 +16,18 @@ export const PageHeader = ({
   description,
   action,
   className,
+  as: Heading = 'h2',
 }: PageHeaderProps) => (
   <div
+    data-ui="page-header"
     className={cn(
       'flex flex-col gap-3 md:flex-row md:items-end md:justify-between mb-6',
       className,
     )}
   >
     <div className="space-y-1">
-      {kicker && (
-        <span className="text-xs font-semibold uppercase tracking-wider text-primary">
-          {kicker}
-        </span>
-      )}
-      <h2 className="text-2xl font-bold tracking-tight text-foreground">{title}</h2>
+      <Heading className="text-2xl font-bold tracking-tight text-foreground">{title}</Heading>
+      {kicker && <p className="text-sm text-muted-foreground">{kicker}</p>}
       {description && <p className="text-sm text-muted-foreground">{description}</p>}
     </div>
     {action && <div className="self-start md:self-auto">{action}</div>}

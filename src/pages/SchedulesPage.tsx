@@ -1,4 +1,7 @@
 import type { Column } from '@/components/ui';
+import { useAuth } from '../context/AuthContext';
+import PhotographerSchedulePage from './PhotographerSchedulePage';
+import { isPersonalPhotographer } from '../utils/staffRole';
 import {
   Badge,
   Button,
@@ -19,35 +22,27 @@ import {
   SelectValue,
   TableSkeleton,
   Textarea,
-  TimePicker,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
 } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import {
-  Briefcase,
   Calendar,
   Check,
-  Clock,
   Delete,
   Edit,
-  FolderOpen,
-  MapPin,
   Mars,
   Paperclip,
-  Plus,
   Search,
   Shirt,
-  StickyNote,
   Table as TableIcon,
-  Users as UsersIcon,
   Venus,
   VenusAndMars,
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { Controller, useFieldArray, useForm } from 'react-hook-form';
+import { useNavigate } from 'react-router-dom';
+import api from '../services/api';
+import type { CalendarScheduleItem } from '../components/organisms/ScheduleCalendar';
+import { Controller, useForm } from 'react-hook-form';
 import { toast } from 'react-toastify';
 import { ScheduleCalendar } from '../components/organisms';
 import { costumeService } from '../services/costumeService';
@@ -56,10 +51,14 @@ import { useAppDispatch, useAppSelector } from '../store';
 import { fetchCustomers } from '../store/slices/customersSlice';
 import { fetchPackages } from '../store/slices/packagesSlice';
 import { fetchSchedules } from '../store/slices/schedulesSlice';
-import { fetchPhotographers, fetchSales } from '../store/slices/usersSlice';
-import type { CostumeResponse, ExtraService, ScheduleResponse } from '../types';
+import { fetchPhotographers, fetchCoordinators } from '../store/slices/usersSlice';
+import type { CostumeResponse, ScheduleResponse } from '../types';
 import { ROLE_LABELS } from '../types';
 import { formatDate } from '../utils/format';
+import ScheduleCostumeReservations, {
+  type ReservationDraft,
+} from '../components/ScheduleCostumeReservations';
+import { vietnamCalendarDate } from '../utils/vietnamCalendarDate';
 import {
   SCHEDULE_STATUS_COLOR as statusColor,
   SCHEDULE_STATUS_LABEL as statusLabel,
@@ -98,31 +97,11 @@ const getInitials = (fullName: string) =>
     .join('')
     .toUpperCase();
 
-const getHue = (s: string) => {
-  let hash = 0;
-  for (let i = 0; i < s.length; i++) hash = s.charCodeAt(i) + ((hash << 5) - hash);
-  return Math.abs(hash) % 360;
-};
-
 const UserAvatar = ({ name, size = 32 }: { name: string; size?: number }) => {
-  const hue = getHue(name);
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span
-          className="rounded-full inline-flex items-center justify-center text-xs font-semibold text-white ring-2 ring-background shadow-sm select-none cursor-default"
-          style={{
-            backgroundColor: `hsl(${hue}, 65%, 45%)`,
-            width: size,
-            height: size,
-          }}
-          aria-label={name}
-        >
-          {getInitials(name)}
-        </span>
-      </TooltipTrigger>
-      <TooltipContent>{name}</TooltipContent>
-    </Tooltip>
+    <span className="staff-person-avatar" style={{ width: size, height: size }} aria-hidden="true">
+      {getInitials(name)}
+    </span>
   );
 };
 
@@ -208,7 +187,7 @@ const CostumePicker = ({ costumes, selected, onChange, showError }: CostumePicke
   }
 
   return (
-    <div>
+    <div className="staff-costume-picker">
       <div className="flex items-center justify-between gap-2 mb-2">
         <div className="text-sm font-medium flex items-center gap-2">
           <Shirt className="h-4 w-4 text-primary" />
@@ -238,10 +217,11 @@ const CostumePicker = ({ costumes, selected, onChange, showError }: CostumePicke
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
             <Input
               type="text"
+              aria-label="Tìm trang phục trong gói"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Tìm trang phục..."
-              className="pl-8 h-8 text-base"
+              className="pl-8 h-8 text-sm"
             />
           </div>
           <div className="inline-flex rounded-lg border overflow-hidden text-xs">
@@ -257,6 +237,7 @@ const CostumePicker = ({ costumes, selected, onChange, showError }: CostumePicke
                 <button
                   key={g}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => setGenderFilter(g)}
                   className={cn(
                     'px-2.5 py-1.5 transition-colors',
@@ -366,19 +347,6 @@ const CostumePicker = ({ costumes, selected, onChange, showError }: CostumePicke
   );
 };
 
-interface ExtraServiceFormRow {
-  name: string;
-  quantity: number;
-  unitPrice: number;
-  note?: string;
-}
-
-/** Ép về số hợp lệ; ô number bị xoá trắng cho NaN → quy về 0. */
-const toSafeNumber = (v: unknown): number => {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : 0;
-};
-
 interface ScheduleFormValues {
   customer: string;
   package?: string;
@@ -390,23 +358,41 @@ interface ScheduleFormValues {
   leadPhotographer?: string;
   bookedBy?: string;
   notes?: string;
-  season?: string | null;
-  extraServices: ExtraServiceFormRow[];
 }
 
-const SchedulesPage = () => {
+const StaffSchedulesPage = () => {
+  const { user } = useAuth();
+  const isSale = !!user?.roles.includes(7);
+  const navigate = useNavigate();
+  const [conceptHolds, setConceptHolds] = useState<CalendarScheduleItem[]>([]);
+  useEffect(() => {
+    let active = true;
+    const load = () =>
+      api
+        .get<{ data: CalendarScheduleItem[] }>('/concept-orders/calendar-holds')
+        .then((r) => {
+          if (active) setConceptHolds(r.data.data);
+        })
+        .catch(() => {});
+    void load();
+    const timer = window.setInterval(load, 30000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, []);
   const dispatch = useAppDispatch();
-  const { list: schedules, total, loading } = useAppSelector((s) => s.schedules);
+  const { list: schedules, total, loading, error } = useAppSelector((s) => s.schedules);
   const { list: customers } = useAppSelector((s) => s.customers);
   const { list: packages } = useAppSelector((s) => s.packages);
-  const { photographers, sales: salesUsers } = useAppSelector((s) => s.users);
-  const { list: seasons, selectedSeasonId } = useAppSelector((s) => s.seasons);
+  const { photographers, coordinators: coordinatorUsers } = useAppSelector((s) => s.users);
   const [filter, setFilter] = useState<FilterState>(defaultFilter);
   const [appliedFilter, setAppliedFilter] = useState<FilterState>(defaultFilter);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [allCostumes, setAllCostumes] = useState<CostumeResponse[]>([]);
   const [selectedCostumes, setSelectedCostumes] = useState<string[]>([]);
+  const [reservationRows, setReservationRows] = useState<ReservationDraft[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<ScheduleResponse | null>(null);
   const [supportIds, setSupportIds] = useState<string[]>([]);
@@ -424,16 +410,7 @@ const SchedulesPage = () => {
     control,
     formState: { isSubmitting, errors },
     watch,
-  } = useForm<ScheduleFormValues>({ defaultValues: { extraServices: [] } });
-
-  const {
-    fields: extraServiceFields,
-    append: appendExtraService,
-    remove: removeExtraService,
-  } = useFieldArray({
-    control,
-    name: 'extraServices',
-  });
+  } = useForm<ScheduleFormValues>();
 
   const {
     register: registerContract,
@@ -453,7 +430,6 @@ const SchedulesPage = () => {
     if (f.dateFrom) params.dateFrom = f.dateFrom;
     if (f.dateTo) params.dateTo = f.dateTo;
     if (f.customer) params.customer = f.customer;
-    if (selectedSeasonId) params.season = selectedSeasonId;
     return params;
   };
 
@@ -470,35 +446,58 @@ const SchedulesPage = () => {
 
   useEffect(() => {
     dispatch(fetchSchedules(buildFilterParams(appliedFilter, page, pageSize)));
-    dispatch(
-      fetchCustomers(selectedSeasonId ? { limit: 200, season: selectedSeasonId } : { limit: 200 }),
-    );
+    dispatch(fetchCustomers({ limit: 200 }));
     dispatch(fetchPackages());
     dispatch(fetchPhotographers());
-    dispatch(fetchSales());
+    dispatch(fetchCoordinators());
     costumeService.getAll().then(setAllCostumes);
-  }, [dispatch, appliedFilter, page, pageSize, selectedSeasonId]);
+  }, [dispatch, appliedFilter, page, pageSize]);
 
   const openCreate = () => {
     setEditing(null);
     setSupportIds([]);
     setSelectedCostumes([]);
+    setReservationRows([]);
     setCostumeTouched(false);
-    reset({ status: 'pending', season: selectedSeasonId || null, extraServices: [] });
+    reset({ status: 'pending' });
     setModalOpen(true);
   };
 
   const openEdit = (s: ScheduleResponse) => {
+    if (isSale) {
+      if (s.workflowBooking) navigate(`/workflow-bookings/${s.workflowBooking}`);
+      else if (s.conceptOrder) navigate(`/concept-orders/${s.conceptOrder}`);
+      else toast.info('Lịch cũ chỉ được xem; liên hệ Admin khi cần chỉnh sửa.');
+      return;
+    }
+    if (s.conceptOrder) {
+      navigate(`/concept-orders/${s.conceptOrder}`);
+      return;
+    }
+    if (s.workflowBooking) {
+      toast.error(
+        'Lịch này đã liên kết đơn chụp ảnh. Quản trị viên xử lý thay đổi trong Đơn chụp ảnh.',
+      );
+      return;
+    }
     setEditing(s);
     const leadId = s.leadPhotographer?._id ?? '';
     const supIds = s.supportPhotographers.map((u) => u._id);
     setSupportIds(supIds);
     setSelectedCostumes(s.costumes?.map((c) => c._id) ?? []);
+    setReservationRows(
+      (s.costumeReservations ?? []).map((row) => ({
+        ...row,
+        quantity: String(row.quantity),
+        receiveDate: vietnamCalendarDate(row.receiveDate),
+        returnDate: vietnamCalendarDate(row.returnDate),
+      })),
+    );
     setCostumeTouched(false);
     reset({
       customer: s.customer._id,
       package: s.package?._id ?? '',
-      shootDate: s.shootDate.slice(0, 10),
+      shootDate: vietnamCalendarDate(s.shootDate),
       startTime: s.startTime,
       endTime: s.endTime,
       location: s.location,
@@ -506,12 +505,6 @@ const SchedulesPage = () => {
       notes: s.notes,
       leadPhotographer: leadId,
       bookedBy: s.bookedBy?._id ?? '',
-      extraServices: (s.extraServices ?? []).map((es) => ({
-        name: es.name,
-        quantity: es.quantity,
-        unitPrice: es.unitPrice,
-        note: es.note,
-      })),
     });
     setModalOpen(true);
   };
@@ -522,17 +515,37 @@ const SchedulesPage = () => {
       toast.error('Vui lòng chọn ít nhất một trang phục.');
       return;
     }
+    const reservations = reservationRows.filter((row) => selectedCostumes.includes(row.costume));
+    const keys = reservations.map((row) => `${row.costume}:${row.size}`);
+    if (
+      data.status !== 'cancelled' &&
+      (selectedCostumes.some((id) => !reservations.some((row) => row.costume === id)) ||
+        new Set(keys).size !== keys.length ||
+        reservations.some(
+          (row) =>
+            !row.size ||
+            !Number.isSafeInteger(Number(row.quantity)) ||
+            Number(row.quantity) < 1 ||
+            Number(row.quantity) > 10000 ||
+            !row.receiveDate ||
+            !row.returnDate ||
+            row.receiveDate > data.shootDate ||
+            row.returnDate < data.shootDate ||
+            row.receiveDate > row.returnDate,
+        ))
+    ) {
+      toast.error(
+        'Đối soát đủ mẫu, kích cỡ và số lượng; ngày nhận–trả phải bao gồm ngày chụp. Mỗi mẫu và kích cỡ chỉ có một dòng.',
+      );
+      return;
+    }
     const payload = {
       ...data,
       costumes: selectedCostumes,
+      costumeReservations: reservations.map((row) => ({ ...row, quantity: Number(row.quantity) })),
       leadPhotographer: data.leadPhotographer || undefined,
       bookedBy: data.bookedBy || undefined,
       supportPhotographers: supportIds,
-      extraServices: (data.extraServices ?? []).map((es): ExtraService => {
-        const quantity = toSafeNumber(es.quantity);
-        const unitPrice = toSafeNumber(es.unitPrice);
-        return { name: es.name, quantity, unitPrice, amount: quantity * unitPrice, note: es.note };
-      }),
     };
     try {
       const isEditing = !!editing;
@@ -546,12 +559,25 @@ const SchedulesPage = () => {
       dispatch(fetchSchedules(buildFilterParams(appliedFilter, page, pageSize)));
 
       setDetail(await scheduleService.getOne(saved._id));
-    } catch {
-      toast.error('Có lỗi xảy ra, vui lòng thử lại.');
+    } catch (error) {
+      toast.error(
+        (error as { response?: { data?: { message?: string } } }).response?.data?.message ||
+          'Có lỗi xảy ra, vui lòng thử lại.',
+      );
     }
   };
 
-  const handleDelete = (id: string) => setConfirmId(id);
+  const handleDelete = (id: string) => {
+    if (schedules.find((schedule) => schedule._id === id)?.conceptOrder) {
+      toast.error('Quản lý lịch này qua hồ sơ concept.');
+      return;
+    }
+    if (schedules.find((schedule) => schedule._id === id)?.workflowBooking) {
+      toast.error('Lịch có hồ sơ dịch vụ cần được hủy qua đề xuất và xác nhận của khách.');
+      return;
+    }
+    setConfirmId(id);
+  };
 
   const doDelete = async () => {
     if (!confirmId) return;
@@ -628,8 +654,9 @@ const SchedulesPage = () => {
   };
 
   const calendarItems = useMemo(
-    () =>
-      schedules.map((s) => ({
+    () => [
+      ...conceptHolds,
+      ...schedules.map((s) => ({
         _id: s._id,
         shootDate: s.shootDate,
         startTime: s.startTime,
@@ -637,11 +664,25 @@ const SchedulesPage = () => {
         location: s.location,
         status: s.status,
         notes: s.notes,
-        className: s.customer?.className ?? '—',
+        className: s.conceptTitle || s.customer?.className || '—',
         leadName: s.leadPhotographer?.name ?? s.leadPhotographer?.username,
       })),
-    [schedules],
+    ],
+    [schedules, conceptHolds],
   );
+
+  const scheduleDescription = (s: ScheduleResponse) =>
+    `${s.conceptTitle || s.customer?.className || 'Chưa có lớp'} · ${formatDate(s.shootDate)}`;
+  const pagination = {
+    page,
+    pageSize,
+    total,
+    onPageChange: setPage,
+    onPageSizeChange: (size: number) => {
+      setPageSize(size);
+      setPage(1);
+    },
+  };
 
   const scheduleColumns: Column<ScheduleResponse>[] = [
     {
@@ -660,12 +701,15 @@ const SchedulesPage = () => {
       header: 'Lớp',
       render: (s) => (
         <div className="flex flex-col">
-          <span className="font-medium text-primary whitespace-nowrap break-keep">
-            {s.customer?.className ?? '—'}
-          </span>
-          <span className="text-muted-foreground text-xs whitespace-nowrap break-keep">
-            {s.customer?.school ?? ''}
-          </span>
+          <button
+            type="button"
+            className="staff-schedule-open font-medium text-primary text-left"
+            onClick={() => setDetail(s)}
+            aria-label={`Xem lịch ${scheduleDescription(s)}`}
+          >
+            {s.conceptTitle || s.customer?.className || '—'}
+          </button>
+          <span className="text-muted-foreground text-xs">{s.customer?.school ?? ''}</span>
         </div>
       ),
     },
@@ -676,12 +720,12 @@ const SchedulesPage = () => {
       render: (s) => s.package?.name ?? '—',
     },
     {
-      key: 'sale',
-      header: 'Sale',
+      key: 'coordinator',
+      header: 'Người phụ trách',
       render: (s) => {
         const fullName = s.bookedBy?.name ?? s.bookedBy?.username;
         if (!fullName) return '—';
-        return <UserAvatar name={fullName} />;
+        return <span>{fullName}</span>;
       },
     },
     {
@@ -690,7 +734,7 @@ const SchedulesPage = () => {
       render: (s) => {
         const fullName = s.leadPhotographer?.name ?? s.leadPhotographer?.username;
         if (!fullName) return '—';
-        return <UserAvatar name={fullName} />;
+        return <span>{fullName}</span>;
       },
     },
     {
@@ -702,11 +746,16 @@ const SchedulesPage = () => {
           .filter(Boolean) as string[];
         if (names.length === 0) return '—';
         return (
-          <span className="inline-flex -space-x-2">
-            {names.map((n, i) => (
-              <UserAvatar key={i} name={n} size={28} />
-            ))}
-          </span>
+          <details className="staff-crew-disclosure" onClick={(event) => event.stopPropagation()}>
+            <summary className="staff-small-disclosure">{names.length} người</summary>
+            <span className="block space-y-1 mt-2">
+              {names.map((n, i) => (
+                <span key={i} className="block">
+                  {n}
+                </span>
+              ))}
+            </span>
+          </details>
         );
       },
     },
@@ -723,24 +772,23 @@ const SchedulesPage = () => {
       key: 'notes',
       header: 'Ghi chú',
       render: (s) => (
-        <span
-          className="block truncate text-muted-foreground whitespace-pre-line"
-          title={s.notes || ''}
-        >
+        <span className="block text-muted-foreground whitespace-pre-line" title={s.notes || ''}>
           {s.notes || '—'}
         </span>
       ),
     },
     {
       key: 'actions',
-      header: '',
+      header: 'Thao tác',
       align: 'right',
       render: (s) => (
-        <span className="space-x-2 flex">
+        <span className="staff-row-actions">
           <Button
             variant="link"
             size="sm"
-            className="h-auto p-0 text-xs text-emerald-600"
+            className="staff-icon-action"
+            aria-label={`Hợp đồng lịch ${scheduleDescription(s)}`}
+            title="Hợp đồng"
             onClick={(e) => {
               e.stopPropagation();
               handleDownloadContract(s);
@@ -751,7 +799,9 @@ const SchedulesPage = () => {
           <Button
             variant="link"
             size="sm"
-            className="h-auto p-0 text-xs"
+            className="staff-icon-action"
+            aria-label={`Sửa lịch ${scheduleDescription(s)}`}
+            title="Sửa lịch"
             onClick={(e) => {
               e.stopPropagation();
               openEdit(s);
@@ -762,7 +812,10 @@ const SchedulesPage = () => {
           <Button
             variant="link"
             size="sm"
-            className="h-auto p-0 text-xs text-destructive"
+            className="staff-icon-action text-destructive"
+            aria-label={`Xoá lịch ${scheduleDescription(s)}`}
+            title="Xoá lịch"
+            disabled={isSale}
             onClick={(e) => {
               e.stopPropagation();
               handleDelete(s._id);
@@ -776,9 +829,9 @@ const SchedulesPage = () => {
   ];
 
   return (
-    <div>
+    <div className="staff-schedules">
       <PageHeader
-        kicker="Schedules"
+        as="h1"
         title="Lịch chụp"
         description="Theo dõi và sắp xếp lịch chụp ảnh theo ngày."
         action={
@@ -791,21 +844,34 @@ const SchedulesPage = () => {
                 { value: 'calendar', label: 'Lịch', icon: <Calendar className="h-3.5 w-3.5" /> },
               ]}
             />
-            <Button variant="gradient" onClick={openCreate}>
-              + Thêm lịch
-            </Button>
+            {!isSale && <Button onClick={openCreate}>+ Thêm lịch</Button>}
           </div>
         }
       />
 
-      <div className="rounded-xl border bg-card p-4 mb-4">
+      {error && (
+        <div role="alert" className="rounded-lg border bg-card p-4 mb-4">
+          <p>Không tải được lịch chụp.</p>
+          <Button
+            className="mt-3"
+            variant="outline"
+            onClick={() =>
+              dispatch(fetchSchedules(buildFilterParams(appliedFilter, page, pageSize)))
+            }
+          >
+            Thử lại
+          </Button>
+        </div>
+      )}
+
+      <div className="staff-toolbar rounded-lg border bg-card p-4 mb-4">
         <div className="flex flex-wrap gap-2">
           <div className="flex-1 min-w-[8rem]">
             <Select
               value={filter.status || ALL}
               onValueChange={(v) => setFilter((f) => ({ ...f, status: v === ALL ? '' : v }))}
             >
-              <SelectTrigger>
+              <SelectTrigger aria-label="Lọc trạng thái lịch chụp">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -820,6 +886,7 @@ const SchedulesPage = () => {
           </div>
           <div className="flex-1 min-w-[8rem]">
             <Combobox
+              aria-label="Lọc theo lớp"
               options={[
                 { value: '', label: 'Tất cả lớp' },
                 ...customers.map((c) => ({ value: c._id, label: c.className })),
@@ -830,20 +897,20 @@ const SchedulesPage = () => {
             />
           </div>
           <DatePicker
+            aria-label="Lọc từ ngày"
             value={filter.dateFrom}
             onChange={(v) => setFilter((f) => ({ ...f, dateFrom: v ?? '' }))}
             placeholder="Từ ngày"
             className="flex-1 min-w-[8rem]"
           />
           <DatePicker
+            aria-label="Lọc đến ngày"
             value={filter.dateTo}
             onChange={(v) => setFilter((f) => ({ ...f, dateTo: v ?? '' }))}
             placeholder="Đến ngày"
             className="flex-1 min-w-[8rem]"
           />
-          <Button variant="gradient" onClick={applyFilter}>
-            Lọc
-          </Button>
+          <Button onClick={applyFilter}>Lọc</Button>
           <Button variant="outline" onClick={resetFilter}>
             Xoá lọc
           </Button>
@@ -857,16 +924,32 @@ const SchedulesPage = () => {
           <ScheduleCalendar
             items={calendarItems}
             onEdit={(id) => {
+              if (id.startsWith('concept:')) {
+                navigate(`/concept-orders/${id.slice(8)}`);
+                return;
+              }
               const s = schedules.find((x) => x._id === id);
               if (s) openEdit(s);
             }}
-            onDelete={handleDelete}
+            onDelete={
+              isSale
+                ? undefined
+                : (id) => {
+                    if (id.startsWith('concept:')) {
+                      navigate(`/concept-orders/${id.slice(8)}`);
+                      return;
+                    }
+                    void handleDelete(id);
+                  }
+            }
           />
         </div>
       ) : (
         <>
-          <div className="hidden md:block overflow-x-auto">
+          <div className="min-w-0">
             <DataTable<ScheduleResponse>
+              aria-label="Danh sách lịch chụp"
+              className="staff-schedules-table"
               data={schedules}
               keyExtractor={(s) => s._id}
               emptyTitle="Chưa có dữ liệu"
@@ -874,117 +957,9 @@ const SchedulesPage = () => {
               onRowClick={(s) => setDetail(s)}
               pagination={{
                 serverSide: true,
-                page,
-                pageSize,
-                total,
-                onPageChange: setPage,
-                onPageSizeChange: (size: number) => {
-                  setPageSize(size);
-                  setPage(1);
-                },
+                ...pagination,
               }}
             />
-          </div>
-
-          <div className="md:hidden space-y-3">
-            {schedules.map((s) => {
-              const customer = s.customer;
-              const leadName = s.leadPhotographer?.name ?? s.leadPhotographer?.username ?? null;
-              const bookedByName = s.bookedBy?.name ?? s.bookedBy?.username ?? null;
-              const supports = s.supportPhotographers.map((u) => u.name ?? u.username).join(', ');
-              return (
-                <div key={s._id} className="rounded-xl border bg-card p-4">
-                  <div className="flex items-start justify-between mb-2 gap-2">
-                    <div className="min-w-0">
-                      <div className="font-semibold">{formatDate(s.shootDate)}</div>
-                      <div className="text-primary text-sm mt-0.5 truncate">
-                        {customer?.className ?? '—'}
-                        {customer?.school && (
-                          <span className="text-muted-foreground"> · {customer.school}</span>
-                        )}
-                      </div>
-                    </div>
-                    <Badge
-                      variant="outline"
-                      className={cn('border-transparent shrink-0', statusColor[s.status])}
-                    >
-                      {statusLabel[s.status]}
-                    </Badge>
-                  </div>
-                  <div className="space-y-1 text-sm text-muted-foreground">
-                    {(s.startTime || s.endTime) && (
-                      <div className="flex items-center gap-2">
-                        <Clock className="h-4 w-4 shrink-0 text-primary" />
-                        <span>
-                          {s.startTime}
-                          {s.endTime ? ` – ${s.endTime}` : ''}
-                        </span>
-                      </div>
-                    )}
-                    {s.location && (
-                      <div className="flex items-center gap-2">
-                        <MapPin className="h-4 w-4 shrink-0 text-rose-500" />
-                        <span>{s.location}</span>
-                      </div>
-                    )}
-                    {leadName && (
-                      <div className="flex items-center gap-2">
-                        <Briefcase className="h-4 w-4 shrink-0 text-blue-500" />
-                        <span>Leader:</span> <span className="text-foreground">{leadName}</span>
-                      </div>
-                    )}
-                    {supports && (
-                      <div className="flex items-center gap-2">
-                        <UsersIcon className="h-4 w-4 shrink-0 text-violet-500" />
-                        <span>Support:</span> <span className="text-foreground">{supports}</span>
-                      </div>
-                    )}
-                    {s.notes && (
-                      <div className="mt-1 flex items-start gap-2 rounded-md border border-yellow-400/40 bg-yellow-500/10 text-yellow-600 dark:text-yellow-300 text-xs font-medium px-2 py-1 whitespace-pre-line">
-                        <StickyNote className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                        <span>{s.notes}</span>
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-4 mt-3 pt-3 border-t">
-                    <Button
-                      variant="link"
-                      size="sm"
-                      className="h-auto p-0 text-xs text-emerald-600"
-                      onClick={() => handleDownloadContract(s)}
-                    >
-                      Hợp đồng
-                    </Button>
-                    <Button
-                      variant="link"
-                      size="sm"
-                      className="h-auto p-0 text-xs"
-                      onClick={() => openEdit(s)}
-                    >
-                      Sửa
-                    </Button>
-                    <Button
-                      variant="link"
-                      size="sm"
-                      className="h-auto p-0 text-xs text-destructive"
-                      onClick={() => handleDelete(s._id)}
-                    >
-                      Xoá
-                    </Button>
-                    {bookedByName && (
-                      <span className="ml-auto bg-primary/15 text-primary text-xs font-medium px-2 py-0.5 rounded-full border border-primary/30">
-                        {bookedByName}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-            {schedules.length === 0 && (
-              <div className="rounded-xl border bg-card py-10 text-center text-muted-foreground">
-                Chưa có dữ liệu
-              </div>
-            )}
           </div>
         </>
       )}
@@ -993,11 +968,16 @@ const SchedulesPage = () => {
         open={modalOpen}
         onOpenChange={setModalOpen}
         title={editing ? 'Sửa lịch chụp' : 'Thêm lịch chụp'}
+        description="Lớp, gói chụp, ekip và phân bổ trang phục của buổi chụp."
         size="lg"
       >
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-3">
+        <form
+          onSubmit={handleSubmit(onSubmit)}
+          aria-busy={isSubmitting}
+          className="staff-form space-y-4"
+        >
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
-            <FormField label="Lớp" required>
+            <FormField label="Lớp" required htmlFor="schedule-customer">
               <Controller
                 name="customer"
                 control={control}
@@ -1005,6 +985,11 @@ const SchedulesPage = () => {
                 render={({ field, fieldState }) => (
                   <>
                     <Combobox
+                      id="schedule-customer"
+                      ref={field.ref}
+                      aria-required="true"
+                      aria-invalid={fieldState.error ? true : undefined}
+                      aria-describedby={fieldState.error ? 'schedule-customer-error' : undefined}
                       options={customers.map((c) => ({
                         value: c._id,
                         label: `${c.className} – ${c.school}`,
@@ -1014,13 +999,19 @@ const SchedulesPage = () => {
                       placeholder="-- Chọn lớp --"
                     />
                     {fieldState.error && (
-                      <p className="text-xs text-destructive mt-1">Vui lòng chọn lớp.</p>
+                      <p
+                        id="schedule-customer-error"
+                        role="alert"
+                        className="text-xs text-destructive mt-1"
+                      >
+                        Vui lòng chọn lớp.
+                      </p>
                     )}
                   </>
                 )}
               />
             </FormField>
-            <FormField label="Gói chụp" required>
+            <FormField label="Gói chụp" required htmlFor="schedule-package">
               <Controller
                 name="package"
                 control={control}
@@ -1028,6 +1019,11 @@ const SchedulesPage = () => {
                 render={({ field, fieldState }) => (
                   <>
                     <Combobox
+                      id="schedule-package"
+                      ref={field.ref}
+                      aria-required="true"
+                      aria-invalid={fieldState.error ? true : undefined}
+                      aria-describedby={fieldState.error ? 'schedule-package-error' : undefined}
                       options={packages.map((p) => ({
                         value: p._id,
                         label: `${p.name} – ${p.pricePerMember.toLocaleString('vi-VN')}₫/thành viên`,
@@ -1037,19 +1033,25 @@ const SchedulesPage = () => {
                       placeholder="-- Chọn gói chụp --"
                     />
                     {fieldState.error && (
-                      <p className="text-xs text-destructive mt-1">Vui lòng chọn gói chụp.</p>
+                      <p
+                        id="schedule-package-error"
+                        role="alert"
+                        className="text-xs text-destructive mt-1"
+                      >
+                        Vui lòng chọn gói chụp.
+                      </p>
                     )}
                   </>
                 )}
               />
             </FormField>
-            <FormField label="Trạng thái">
+            <FormField label="Trạng thái" htmlFor="schedule-status">
               <Controller
                 name="status"
                 control={control}
                 render={({ field }) => (
                   <Select value={field.value ?? 'pending'} onValueChange={field.onChange}>
-                    <SelectTrigger>
+                    <SelectTrigger id="schedule-status">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -1068,8 +1070,23 @@ const SchedulesPage = () => {
                 <CostumePicker
                   costumes={availableCostumes}
                   selected={selectedCostumes}
-                  onChange={setSelectedCostumes}
+                  onChange={(selected) => {
+                    setSelectedCostumes(selected);
+                    setReservationRows((rows) =>
+                      rows.filter((row) => !row.costume || selected.includes(row.costume)),
+                    );
+                  }}
                   showError={costumeTouched && selectedCostumes.length === 0}
+                />
+              </div>
+            )}
+            {selectedCostumes.length > 0 && (
+              <div className="lg:col-span-3">
+                <ScheduleCostumeReservations
+                  costumes={allCostumes.filter((costume) => selectedCostumes.includes(costume._id))}
+                  rows={reservationRows}
+                  shootDate={watch('shootDate') ?? ''}
+                  onChange={setReservationRows}
                 />
               </div>
             )}
@@ -1080,6 +1097,10 @@ const SchedulesPage = () => {
                 rules={{ required: true }}
                 render={({ field }) => (
                   <DatePicker
+                    id="shootDate"
+                    aria-required="true"
+                    aria-invalid={errors.shootDate ? true : undefined}
+                    aria-describedby={errors.shootDate ? 'schedule-date-error' : undefined}
                     value={field.value}
                     onChange={field.onChange}
                     placeholder="Chọn ngày chụp"
@@ -1087,69 +1108,28 @@ const SchedulesPage = () => {
                 )}
               />
               {errors.shootDate && (
-                <p className="text-xs text-destructive mt-1">Vui lòng chọn ngày chụp.</p>
+                <p id="schedule-date-error" role="alert" className="text-xs text-destructive mt-1">
+                  Vui lòng chọn ngày chụp.
+                </p>
               )}
             </FormField>
             <FormField label="Giờ bắt đầu" htmlFor="startTime">
-              <Controller
-                name="startTime"
-                control={control}
-                render={({ field }) => (
-                  <TimePicker
-                    value={field.value}
-                    onChange={field.onChange}
-                    placeholder="Chọn giờ bắt đầu"
-                  />
-                )}
-              />
+              <Input id="startTime" type="time" {...register('startTime')} />
             </FormField>
             <FormField label="Giờ kết thúc" htmlFor="endTime">
-              <Controller
-                name="endTime"
-                control={control}
-                render={({ field }) => (
-                  <TimePicker
-                    value={field.value}
-                    onChange={field.onChange}
-                    placeholder="Chọn giờ kết thúc"
-                  />
-                )}
-              />
+              <Input id="endTime" type="time" {...register('endTime')} />
             </FormField>
-            <FormField label="Mùa chụp">
-              <Controller
-                name="season"
-                control={control}
-                render={({ field }) => (
-                  <Select
-                    value={field.value ?? ''}
-                    onValueChange={(v) => field.onChange(v || null)}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="-- Chọn mùa --" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {seasons.map((s) => (
-                        <SelectItem key={s._id} value={s._id}>
-                          {s.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
-              />
-            </FormField>
-            <FormField label="Địa điểm" htmlFor="location" className="lg:col-span-2">
+            <FormField label="Địa điểm" htmlFor="location" className="lg:col-span-3">
               <Input id="location" {...register('location')} />
             </FormField>
-
-            <FormField label="Người chốt lớp (Sale)">
+            <FormField label="Người phụ trách" htmlFor="schedule-coordinator">
               <Controller
                 name="bookedBy"
                 control={control}
                 render={({ field }) => (
                   <Combobox
-                    options={salesUsers.map((u) => ({
+                    id="schedule-coordinator"
+                    options={coordinatorUsers.map((u) => ({
                       value: u._id,
                       label: u.username + (u.name ? ` (${u.name})` : ''),
                     }))}
@@ -1160,12 +1140,13 @@ const SchedulesPage = () => {
                 )}
               />
             </FormField>
-            <FormField label="Thợ leader" className="lg:col-span-2">
+            <FormField label="Thợ leader" htmlFor="schedule-leader" className="lg:col-span-2">
               <Controller
                 name="leadPhotographer"
                 control={control}
                 render={({ field }) => (
                   <Combobox
+                    id="schedule-leader"
                     options={photographers.map((u) => ({
                       value: u._id,
                       label: `${u.username}${u.name ? ` (${u.name})` : ''} – ${ROLE_LABELS[3]}`,
@@ -1210,129 +1191,16 @@ const SchedulesPage = () => {
                 </div>
               </FormField>
             )}
-
             <FormField label="Ghi chú" htmlFor="notes" className="lg:col-span-3">
               <Textarea id="notes" rows={2} {...register('notes')} />
             </FormField>
-
-            {/* Dịch vụ sử dụng thêm */}
-            <div className="lg:col-span-3">
-              <div className="flex items-center justify-between mb-2">
-                <div className="text-sm font-medium">Dịch vụ sử dụng thêm</div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-8 text-xs gap-1"
-                  onClick={() =>
-                    appendExtraService({ name: '', quantity: 1, unitPrice: 0, note: '' })
-                  }
-                >
-                  <Plus className="h-3.5 w-3.5" /> Thêm dịch vụ
-                </Button>
-              </div>
-              {extraServiceFields.length > 0 && (
-                <div className="rounded-xl border overflow-hidden">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="bg-muted/50 border-b text-xs text-muted-foreground">
-                        <th className="px-3 py-2 text-left font-medium">Tên</th>
-                        <th className="px-3 py-2 text-left font-medium w-24">Số lượng</th>
-                        <th className="px-3 py-2 text-left font-medium w-32">Đơn giá (₫)</th>
-                        <th className="px-3 py-2 text-left font-medium w-32">Thành tiền</th>
-                        <th className="px-3 py-2 text-left font-medium">Ghi chú</th>
-                        <th className="px-2 py-2 w-8" />
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y">
-                      {extraServiceFields.map((field, idx) => {
-                        const qty = toSafeNumber(watch(`extraServices.${idx}.quantity`));
-                        const price = toSafeNumber(watch(`extraServices.${idx}.unitPrice`));
-                        const amount = qty * price;
-                        return (
-                          <tr key={field.id}>
-                            <td className="px-3 py-1.5">
-                              <Input
-                                {...register(`extraServices.${idx}.name`)}
-                                placeholder="Tên dịch vụ"
-                                className="h-8 text-sm"
-                              />
-                            </td>
-                            <td className="px-3 py-1.5">
-                              <Input
-                                {...register(`extraServices.${idx}.quantity`, {
-                                  valueAsNumber: true,
-                                })}
-                                type="number"
-                                min={1}
-                                className="h-8 text-sm"
-                              />
-                            </td>
-                            <td className="px-3 py-1.5">
-                              <Input
-                                {...register(`extraServices.${idx}.unitPrice`, {
-                                  valueAsNumber: true,
-                                })}
-                                type="number"
-                                min={0}
-                                className="h-8 text-sm"
-                              />
-                            </td>
-                            <td className="px-3 py-1.5 text-muted-foreground whitespace-nowrap">
-                              {amount.toLocaleString('vi-VN')}₫
-                            </td>
-                            <td className="px-3 py-1.5">
-                              <Input
-                                {...register(`extraServices.${idx}.note`)}
-                                placeholder="Ghi chú"
-                                className="h-8 text-sm"
-                              />
-                            </td>
-                            <td className="px-2 py-1.5">
-                              <button
-                                type="button"
-                                onClick={() => removeExtraService(idx)}
-                                className="text-muted-foreground hover:text-destructive transition-colors"
-                              >
-                                <X className="h-4 w-4" />
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                    <tfoot>
-                      <tr className="bg-muted/30 border-t">
-                        <td
-                          colSpan={3}
-                          className="px-3 py-2 text-xs font-semibold text-muted-foreground text-right"
-                        >
-                          Tổng cộng:
-                        </td>
-                        <td className="px-3 py-2 text-sm font-semibold whitespace-nowrap">
-                          {extraServiceFields
-                            .reduce((sum, _, idx) => {
-                              const qty = toSafeNumber(watch(`extraServices.${idx}.quantity`));
-                              const price = toSafeNumber(watch(`extraServices.${idx}.unitPrice`));
-                              return sum + qty * price;
-                            }, 0)
-                            .toLocaleString('vi-VN')}
-                          ₫
-                        </td>
-                        <td colSpan={2} />
-                      </tr>
-                    </tfoot>
-                  </table>
-                </div>
-              )}
-            </div>
           </div>
-          <div className="flex justify-end gap-2 pt-2">
+          <div className="staff-modal-footer flex justify-end gap-2 pt-2">
             <Button type="button" variant="outline" onClick={() => setModalOpen(false)}>
               Huỷ
             </Button>
             <Button type="submit" variant="gradient" disabled={isSubmitting}>
-              Lưu
+              {isSubmitting ? 'Đang lưu…' : 'Lưu'}
             </Button>
           </div>
         </form>
@@ -1349,350 +1217,141 @@ const SchedulesPage = () => {
       {/* Detail modal */}
       <Modal
         open={!!detail}
-        onOpenChange={(o) => !o && setDetail(null)}
+        onOpenChange={(open) => !open && setDetail(null)}
         title="Chi tiết lịch chụp"
         size="lg"
       >
-        {detail &&
-          (() => {
-            const customer = detail.customer;
-            const pkg = detail.package;
-            const leadName =
-              detail.leadPhotographer?.name ?? detail.leadPhotographer?.username ?? null;
-            const bookedByName = detail.bookedBy?.name ?? detail.bookedBy?.username ?? null;
-            const supportList = detail.supportPhotographers
-              .map((u) => u.name ?? u.username)
-              .filter(Boolean) as string[];
-
-            const heroHue = getHue(customer?.className ?? detail._id);
-
-            const InfoItem = ({
-              icon,
-              label,
-              value,
-              full,
-              tone = 'primary',
-            }: {
-              icon: React.ReactNode;
-              label: string;
-              value: React.ReactNode;
-              full?: boolean;
-              tone?: 'primary' | 'rose' | 'emerald' | 'violet' | 'amber' | 'sky';
-            }) => {
-              const tones: Record<string, string> = {
-                primary: 'bg-primary/10 text-primary',
-                rose: 'bg-rose-500/10 text-rose-500',
-                emerald: 'bg-emerald-500/10 text-emerald-500',
-                violet: 'bg-violet-500/10 text-violet-500',
-                amber: 'bg-amber-500/10 text-amber-500',
-                sky: 'bg-sky-500/10 text-sky-500',
-              };
-              return (
-                <div
-                  className={cn(
-                    'group flex items-start gap-3 rounded-xl border bg-card px-3.5 py-3 transition-all hover:shadow-md hover:border-primary/40',
-                    full && 'sm:col-span-2',
-                  )}
-                >
-                  <span
-                    className={cn(
-                      'shrink-0 w-9 h-9 inline-flex items-center justify-center rounded-lg transition-transform group-hover:scale-110',
-                      tones[tone],
-                    )}
-                  >
-                    {icon}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[10px] uppercase tracking-[0.08em] font-semibold text-muted-foreground">
-                      {label}
-                    </div>
-                    <div className="text-sm mt-1 break-words leading-relaxed">
-                      {value || <span className="text-muted-foreground italic">Chưa có</span>}
-                    </div>
-                  </div>
+        {detail && (
+          <div className="space-y-6">
+            <section className="staff-detail-summary">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="min-w-0 space-y-2">
+                  <Badge variant="outline" className={statusColor[detail.status]}>
+                    {statusLabel[detail.status]}
+                  </Badge>
+                  <h3 className="text-xl font-semibold break-words">
+                    {detail.conceptTitle || detail.customer?.className || '—'}
+                  </h3>
+                  <p className="text-sm text-muted-foreground">{detail.customer?.school}</p>
+                  <p className="text-sm tabular-nums">
+                    {formatDate(detail.shootDate)}
+                    {detail.startTime ? ' · ' + detail.startTime : ''}
+                    {detail.endTime ? ' – ' + detail.endTime : ''}
+                  </p>
                 </div>
-              );
-            };
-
-            return (
-              <div className="space-y-5 -mx-2">
-                <div
-                  className="relative overflow-hidden rounded-2xl px-5 py-5"
-                  style={{
-                    background: `linear-gradient(135deg, hsl(${heroHue}, 70%, 50%) 0%, hsl(${(heroHue + 40) % 360}, 75%, 45%) 100%)`,
-                  }}
-                >
-                  <div className="absolute -top-10 -right-10 w-40 h-40 rounded-full bg-white/10 blur-2xl" />
-                  <div className="absolute -bottom-12 -left-8 w-32 h-32 rounded-full bg-black/10 blur-2xl" />
-
-                  <div className="relative flex items-start justify-between gap-3 flex-wrap">
-                    <div className="min-w-0 text-white">
-                      <div className="inline-flex items-center gap-2 mb-2">
-                        <Badge
-                          variant="outline"
-                          className={cn(
-                            'border-transparent backdrop-blur-sm bg-white/90',
-                            statusColor[detail.status],
-                          )}
-                        >
-                          {statusLabel[detail.status]}
-                        </Badge>
-                      </div>
-                      <h3 className="text-2xl font-bold tracking-tight truncate drop-shadow-sm">
-                        {customer?.className ?? '—'}
-                      </h3>
-                      {customer?.school && (
-                        <p className="text-sm text-white/85 mt-1 truncate">{customer.school}</p>
-                      )}
-                      <div className="mt-3 flex items-center gap-4 flex-wrap text-sm text-white/95">
-                        <span className="inline-flex items-center gap-1.5">
-                          <Calendar className="h-4 w-4" />
-                          <span className="font-medium">{formatDate(detail.shootDate)}</span>
-                        </span>
-                        {(detail.startTime || detail.endTime) && (
-                          <span className="inline-flex items-center gap-1.5">
-                            <Clock className="h-4 w-4" />
-                            <span className="font-medium">
-                              {detail.startTime ?? ''}
-                              {detail.endTime ? ` – ${detail.endTime}` : ''}
-                            </span>
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    <div className="relative flex gap-2 shrink-0">
-                      <button
-                        onClick={() => handleDownloadContract(detail)}
-                        className="px-3 py-1.5 rounded-lg text-sm font-medium bg-white/15 hover:bg-white/25 backdrop-blur-sm text-white border border-white/20 transition-colors"
-                      >
-                        Hợp đồng
-                      </button>
-                      <button
-                        onClick={() => {
-                          setDetail(null);
-                          openEdit(detail);
-                        }}
-                        className="px-3 py-1.5 rounded-lg text-sm font-semibold bg-white text-gray-900 hover:bg-white/90 shadow-sm transition-colors"
-                      >
-                        Sửa
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="px-2 space-y-5">
-                  <section>
-                    <div className="flex items-center gap-2 mb-2.5">
-                      <span className="h-px flex-1 bg-border" />
-                      <span className="text-[11px] uppercase tracking-[0.1em] font-semibold text-muted-foreground">
-                        Thông tin buổi chụp
-                      </span>
-                      <span className="h-px flex-1 bg-border" />
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <InfoItem
-                        icon={<MapPin className="h-4 w-4" />}
-                        label="Địa điểm"
-                        value={detail.location}
-                        tone="rose"
-                      />
-                      <InfoItem
-                        icon={<span className="text-[11px] font-bold">₫</span>}
-                        label="Gói chụp"
-                        tone="emerald"
-                        value={
-                          pkg ? (
-                            <div className="flex flex-col">
-                              <span className="font-semibold">{pkg.name}</span>
-                              {typeof pkg.pricePerMember === 'number' && (
-                                <span className="text-xs text-muted-foreground">
-                                  {pkg.pricePerMember.toLocaleString('vi-VN')}₫/thành viên
-                                </span>
-                              )}
-                            </div>
-                          ) : null
-                        }
-                      />
-                      <InfoItem
-                        icon={<FolderOpen className="h-4 w-4" />}
-                        label="Folder ảnh"
-                        tone="amber"
-                        full
-                        value={
-                          detail.driveFolderUrl ? (
-                            <a
-                              href={detail.driveFolderUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="font-medium text-primary underline underline-offset-2 hover:opacity-80 break-all"
-                            >
-                              Mở folder trên Google Drive
-                            </a>
-                          ) : (
-                            <span className="text-muted-foreground italic">Đang tạo folder…</span>
-                          )
-                        }
-                      />
-                    </div>
-                  </section>
-
-                  <section>
-                    <div className="flex items-center gap-2 mb-2.5">
-                      <span className="h-px flex-1 bg-border" />
-                      <span className="text-[11px] uppercase tracking-[0.1em] font-semibold text-muted-foreground">
-                        Đội ngũ phụ trách
-                      </span>
-                      <span className="h-px flex-1 bg-border" />
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <InfoItem
-                        icon={<Briefcase className="h-4 w-4" />}
-                        label="Sale"
-                        tone="sky"
-                        value={
-                          bookedByName ? (
-                            <span className="inline-flex items-center gap-2">
-                              <UserAvatar name={bookedByName} size={28} />
-                              <span className="font-medium">{bookedByName}</span>
-                            </span>
-                          ) : null
-                        }
-                      />
-                      <InfoItem
-                        icon={<Briefcase className="h-4 w-4" />}
-                        label="Leader"
-                        tone="primary"
-                        value={
-                          leadName ? (
-                            <span className="inline-flex items-center gap-2">
-                              <UserAvatar name={leadName} size={28} />
-                              <span className="font-medium">{leadName}</span>
-                            </span>
-                          ) : null
-                        }
-                      />
-                      <InfoItem
-                        icon={<UsersIcon className="h-4 w-4" />}
-                        label={`Support${supportList.length ? ` · ${supportList.length} người` : ''}`}
-                        tone="violet"
-                        full
-                        value={
-                          supportList.length > 0 ? (
-                            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 mt-0.5">
-                              {supportList.map((n, i) => (
-                                <span
-                                  key={i}
-                                  className="inline-flex items-center gap-1.5 rounded-full bg-violet-500/10 pl-0.5 pr-2.5 py-0.5"
-                                >
-                                  <UserAvatar name={n} size={22} />
-                                  <span className="text-xs font-medium">{n}</span>
-                                </span>
-                              ))}
-                            </div>
-                          ) : null
-                        }
-                      />
-                    </div>
-                  </section>
-
-                  {detail.notes && (
-                    <section>
-                      <div className="rounded-xl border border-amber-400/40 bg-gradient-to-br from-amber-50 to-yellow-50 dark:from-amber-500/10 dark:to-yellow-500/5 px-4 py-3.5 flex items-start gap-3">
-                        <span className="shrink-0 w-9 h-9 inline-flex items-center justify-center rounded-lg bg-amber-500/20 text-amber-600 dark:text-amber-300">
-                          <StickyNote className="h-4 w-4" />
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="text-[10px] uppercase tracking-[0.08em] font-semibold text-amber-700 dark:text-amber-300">
-                            Ghi chú
-                          </div>
-                          <div className="text-sm mt-1 whitespace-pre-line break-words leading-relaxed">
-                            {detail.notes}
-                          </div>
-                        </div>
-                      </div>
-                    </section>
-                  )}
-
-                  {detail.extraServices && detail.extraServices.length > 0 && (
-                    <section>
-                      <div className="flex items-center gap-2 mb-2.5">
-                        <span className="h-px flex-1 bg-border" />
-                        <span className="text-[11px] uppercase tracking-[0.1em] font-semibold text-muted-foreground">
-                          Dịch vụ sử dụng thêm
-                        </span>
-                        <span className="h-px flex-1 bg-border" />
-                      </div>
-                      <div className="rounded-xl border overflow-hidden">
-                        <table className="w-full text-sm">
-                          <thead>
-                            <tr className="bg-muted/50 border-b text-xs text-muted-foreground">
-                              <th className="px-3 py-2 text-left font-medium">Tên</th>
-                              <th className="px-3 py-2 text-right font-medium">Số lượng</th>
-                              <th className="px-3 py-2 text-right font-medium">Đơn giá</th>
-                              <th className="px-3 py-2 text-right font-medium">Thành tiền</th>
-                              <th className="px-3 py-2 text-left font-medium">Ghi chú</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y">
-                            {detail.extraServices.map((es, idx) => (
-                              <tr key={idx}>
-                                <td className="px-3 py-2 font-medium">{es.name}</td>
-                                <td className="px-3 py-2 text-right text-muted-foreground">
-                                  {es.quantity}
-                                </td>
-                                <td className="px-3 py-2 text-right text-muted-foreground whitespace-nowrap">
-                                  {es.unitPrice.toLocaleString('vi-VN')}₫
-                                </td>
-                                <td className="px-3 py-2 text-right font-medium whitespace-nowrap">
-                                  {es.amount.toLocaleString('vi-VN')}₫
-                                </td>
-                                <td className="px-3 py-2 text-muted-foreground">
-                                  {es.note ?? '—'}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                          <tfoot>
-                            <tr className="bg-muted/30 border-t">
-                              <td
-                                colSpan={3}
-                                className="px-3 py-2 text-xs font-semibold text-muted-foreground text-right"
-                              >
-                                Tổng cộng:
-                              </td>
-                              <td className="px-3 py-2 text-sm font-semibold text-right whitespace-nowrap">
-                                {detail.extraServices
-                                  .reduce((sum, es) => sum + es.amount, 0)
-                                  .toLocaleString('vi-VN')}
-                                ₫
-                              </td>
-                              <td />
-                            </tr>
-                          </tfoot>
-                        </table>
-                      </div>
-                    </section>
-                  )}
-                </div>
-
-                <div className="flex justify-end px-2 pt-3 border-t">
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" onClick={() => handleDownloadContract(detail)}>
+                    Hợp đồng
+                  </Button>
                   <Button
-                    variant="link"
-                    className="text-destructive"
                     onClick={() => {
-                      const id = detail._id;
                       setDetail(null);
-                      handleDelete(id);
+                      openEdit(detail);
                     }}
                   >
-                    Xoá lịch chụp
+                    Sửa
                   </Button>
                 </div>
               </div>
-            );
-          })()}
+            </section>
+            <section className="space-y-3">
+              <h3 className="text-lg font-semibold">Thông tin buổi chụp</h3>
+              <dl className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <dt className="text-sm text-muted-foreground">Địa điểm</dt>
+                  <dd className="mt-1 break-words">{detail.location || 'Chưa có'}</dd>
+                </div>
+                <div>
+                  <dt className="text-sm text-muted-foreground">Gói chụp</dt>
+                  <dd className="mt-1">
+                    {detail.package?.name || 'Chưa có'}
+                    {typeof detail.package?.pricePerMember === 'number' && (
+                      <span className="block text-sm tabular-nums text-muted-foreground">
+                        {detail.package.pricePerMember.toLocaleString('vi-VN')}₫/thành viên
+                      </span>
+                    )}
+                  </dd>
+                </div>
+                <div className="sm:col-span-2">
+                  <dt className="text-sm text-muted-foreground">Folder ảnh</dt>
+                  <dd className="mt-1">
+                    {detail.driveFolderUrl ? (
+                      <a
+                        href={detail.driveFolderUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-primary underline underline-offset-4"
+                      >
+                        Mở folder trên Google Drive
+                      </a>
+                    ) : (
+                      <span className="text-muted-foreground">Đang tạo folder…</span>
+                    )}
+                  </dd>
+                </div>
+              </dl>
+            </section>
+            <section className="space-y-3">
+              <h3 className="text-lg font-semibold">Đội ngũ phụ trách</h3>
+              <dl className="grid gap-4 sm:grid-cols-2">
+                {[
+                  {
+                    label: 'Người phụ trách',
+                    people: detail.bookedBy
+                      ? [detail.bookedBy.name ?? detail.bookedBy.username]
+                      : [],
+                  },
+                  {
+                    label: 'Leader',
+                    people: detail.leadPhotographer
+                      ? [detail.leadPhotographer.name ?? detail.leadPhotographer.username]
+                      : [],
+                  },
+                  {
+                    label: 'Support',
+                    people: detail.supportPhotographers.map(
+                      (person) => person.name ?? person.username,
+                    ),
+                  },
+                ].map((group) => (
+                  <div key={group.label}>
+                    <dt className="text-sm text-muted-foreground">{group.label}</dt>
+                    <dd className="mt-2 space-y-2">
+                      {group.people.length
+                        ? group.people.map((name, index) => (
+                            <span key={index} className="flex items-center gap-2">
+                              <UserAvatar name={name} size={28} />
+                              <span>{name}</span>
+                            </span>
+                          ))
+                        : 'Chưa có'}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+            {detail.notes && (
+              <section className="rounded-lg border bg-muted/40 p-4 space-y-2">
+                <h3 className="font-semibold">Ghi chú</h3>
+                <p className="text-sm whitespace-pre-line break-words">{detail.notes}</p>
+              </section>
+            )}
+            <div className="staff-modal-footer flex justify-end">
+              <Button
+                variant="link"
+                className="text-destructive"
+                onClick={() => {
+                  const id = detail._id;
+                  setDetail(null);
+                  handleDelete(id);
+                }}
+              >
+                Xoá lịch chụp
+              </Button>
+            </div>
+          </div>
+        )}
       </Modal>
-
       <Modal
         open={!!contractSchedule}
         onOpenChange={(o) => !o && setContractSchedule(null)}
@@ -1707,13 +1366,14 @@ const SchedulesPage = () => {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <FormField label="Ngày chụp" required>
+              <FormField label="Ngày chụp" required htmlFor="contract-date">
                 <Controller
                   name="shootDate"
                   control={contractControl}
                   rules={{ required: true }}
                   render={({ field }) => (
                     <DatePicker
+                      id="contract-date"
                       value={field.value}
                       onChange={field.onChange}
                       placeholder="Chọn ngày chụp"
@@ -1721,70 +1381,69 @@ const SchedulesPage = () => {
                   )}
                 />
               </FormField>
-              <FormField label="Địa điểm">
-                <Input placeholder="Địa điểm chụp" {...registerContract('location')} />
+              <FormField label="Địa điểm" htmlFor="contract-location">
+                <Input
+                  id="contract-location"
+                  placeholder="Địa điểm chụp"
+                  {...registerContract('location')}
+                />
               </FormField>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <FormField label="Giờ bắt đầu">
-                <Controller
-                  name="startTime"
-                  control={contractControl}
-                  render={({ field }) => (
-                    <TimePicker
-                      value={field.value}
-                      onChange={field.onChange}
-                      placeholder="Chọn giờ bắt đầu"
-                    />
-                  )}
-                />
+              <FormField label="Giờ bắt đầu" htmlFor="contract-start">
+                <Input id="contract-start" type="time" {...registerContract('startTime')} />
               </FormField>
-              <FormField label="Giờ kết thúc">
-                <Controller
-                  name="endTime"
-                  control={contractControl}
-                  render={({ field }) => (
-                    <TimePicker
-                      value={field.value}
-                      onChange={field.onChange}
-                      placeholder="Chọn giờ kết thúc"
-                    />
-                  )}
-                />
+              <FormField label="Giờ kết thúc" htmlFor="contract-end">
+                <Input id="contract-end" type="time" {...registerContract('endTime')} />
               </FormField>
             </div>
 
             <div className="border-t pt-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <FormField label="Người liên hệ" required>
-                <Input placeholder="Họ tên" {...registerContract('contactName')} />
+              <FormField label="Người liên hệ" required htmlFor="contract-contact">
+                <Input
+                  id="contract-contact"
+                  placeholder="Họ tên"
+                  {...registerContract('contactName')}
+                />
               </FormField>
-              <FormField label="Số điện thoại">
-                <Input placeholder="SĐT" {...registerContract('contactPhone')} />
+              <FormField label="Số điện thoại" htmlFor="contract-phone">
+                <Input
+                  id="contract-phone"
+                  placeholder="SĐT"
+                  {...registerContract('contactPhone')}
+                />
               </FormField>
             </div>
 
-            <FormField label="Địa chỉ">
-              <Input placeholder="Địa chỉ liên hệ" {...registerContract('contactAddress')} />
+            <FormField label="Địa chỉ" htmlFor="contract-address">
+              <Input
+                id="contract-address"
+                placeholder="Địa chỉ liên hệ"
+                {...registerContract('contactAddress')}
+              />
             </FormField>
 
             <div className="grid grid-cols-3 gap-4">
-              <FormField label="Tổng học sinh">
+              <FormField label="Tổng học sinh" htmlFor="contract-total">
                 <Input
+                  id="contract-total"
                   type="number"
                   min={0}
                   {...registerContract('total', { valueAsNumber: true })}
                 />
               </FormField>
-              <FormField label="Nam">
+              <FormField label="Nam" htmlFor="contract-male">
                 <Input
+                  id="contract-male"
                   type="number"
                   min={0}
                   {...registerContract('totalMale', { valueAsNumber: true })}
                 />
               </FormField>
-              <FormField label="Nữ">
+              <FormField label="Nữ" htmlFor="contract-female">
                 <Input
+                  id="contract-female"
                   type="number"
                   min={0}
                   {...registerContract('totalFemale', { valueAsNumber: true })}
@@ -1792,8 +1451,13 @@ const SchedulesPage = () => {
               </FormField>
             </div>
 
-            <FormField label="Ghi chú">
-              <Textarea rows={3} placeholder="Ghi chú hợp đồng..." {...registerContract('notes')} />
+            <FormField label="Ghi chú" htmlFor="contract-notes">
+              <Textarea
+                id="contract-notes"
+                rows={3}
+                placeholder="Ghi chú hợp đồng..."
+                {...registerContract('notes')}
+              />
             </FormField>
 
             {contractDocUrl && (
@@ -1850,6 +1514,12 @@ const SchedulesPage = () => {
       </Modal>
     </div>
   );
+};
+
+const SchedulesPage = () => {
+  const { user } = useAuth();
+  const personal = isPersonalPhotographer(user);
+  return personal ? <PhotographerSchedulePage /> : <StaffSchedulesPage />;
 };
 
 export default SchedulesPage;

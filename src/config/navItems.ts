@@ -1,13 +1,16 @@
 import type { ComponentType } from 'react';
 import {
   Banknote,
+  Camera,
+  Image,
+  BarChart3,
   Calendar,
   ClipboardList,
   Layers,
   LayoutDashboard,
   MessageSquare,
   Package,
-  Ruler,
+  Printer,
   School,
   Settings,
   Shirt,
@@ -17,6 +20,7 @@ import {
 } from 'lucide-react';
 import type { UserRole } from '../types';
 import DashboardPage from '../pages/DashboardPage';
+import PhotographerPortfolioPage from '../pages/PhotographerPortfolioPage';
 import CustomersPage from '../pages/CustomersPage';
 import CustomerDetailPage from '../pages/CustomerDetailPage';
 import SchedulesPage from '../pages/SchedulesPage';
@@ -24,11 +28,20 @@ import FinancePage from '../pages/FinancePage';
 import CategoriesPage from '../pages/CategoriesPage';
 import CostumesPage from '../pages/CostumesPage';
 import CostumeTypesPage from '../pages/CostumeTypesPage';
-import UsersPage from '../pages/UsersPage';
+import UsersPage, { LegacyUsersRedirect } from '../pages/UsersPage';
 import CustomerSizePage from '../pages/CustomerSizePage';
 import PackagesPage from '../pages/PackagesPage';
 import FeedbackPage from '../pages/FeedbackPage';
-import SeasonPage from '@/pages/SeasonPage';
+import BookingWorkflowListPage, { OrdersListRedirect } from '../pages/BookingWorkflowListPage';
+import RentalListPage from '../pages/RentalListPage';
+import { clientPortalEnabled } from './features';
+import ConceptOrdersPage from '../pages/ConceptOrdersPage';
+import ConceptManagePage from '../pages/ConceptManagePage';
+import ReportsPage from '../pages/ReportsPage';
+import SePayReceiptsPage from '../pages/SePayReceiptsPage';
+import PhotographersManagePage from '../pages/PhotographersManagePage';
+import AdminPrintCatalogPage from '../pages/AdminPrintCatalogPage';
+import AdminPrintOrdersPage from '../pages/AdminPrintOrdersPage';
 
 export type NavIcon = ComponentType<{ className?: string }>;
 
@@ -46,11 +59,80 @@ export interface NavItem {
 
 export const navItems: NavItem[] = [
   {
+    to: '/sales/order-proposals',
+    hidden: true,
+    label: 'Yêu cầu đặt hộ',
+    icon: ClipboardList,
+    allowedRoles: [0, 1, 7],
+    component: OrdersListRedirect,
+  },
+  {
+    to: '/concept-orders',
+    hidden: true,
+    label: 'Chụp concept',
+    icon: ClipboardList,
+    allowedRoles: [0, 1, 3, 7] as UserRole[],
+    component: ConceptOrdersPage,
+  },
+  {
+    to: '/settings/concepts',
+    label: 'Quản lý concept',
+    icon: Layers,
+    allowedRoles: [0, 1] as UserRole[],
+    component: ConceptManagePage,
+  },
+  {
+    to: '/settings/packages',
+    label: 'Quản lý gói kỷ yếu',
+    icon: Package,
+    iconClassName: 'text-orange-300',
+    allowedRoles: [0, 1] as UserRole[],
+    component: PackagesPage,
+  },
+  {
+    to: '/settings/print-catalog',
+    label: 'Sản phẩm in ảnh',
+    icon: Tags,
+    iconClassName: 'text-emerald-300',
+    allowedRoles: [0, 1] as UserRole[],
+    component: AdminPrintCatalogPage,
+  },
+  {
+    to: '/print-orders',
+    label: 'Đơn in ảnh',
+    icon: Printer,
+    iconClassName: 'text-sky-300',
+    allowedRoles: [0, 1, 7] as UserRole[],
+    component: AdminPrintOrdersPage,
+  },
+  ...(clientPortalEnabled
+    ? [
+        {
+          to: '/rental-orders',
+          label: 'Đơn thuê',
+          icon: Shirt,
+          allowedRoles: [0, 1, 7] as UserRole[],
+          component: RentalListPage,
+        },
+      ]
+    : []),
+  ...(clientPortalEnabled
+    ? [
+        {
+          to: '/workflow-bookings',
+          label: 'Đơn chụp ảnh',
+          icon: ClipboardList,
+          allowedRoles: [0, 1, 3, 7] as UserRole[],
+          component: BookingWorkflowListPage,
+        },
+      ]
+    : []),
+  {
     to: '/',
     label: 'Dashboard',
     icon: LayoutDashboard,
     iconClassName: 'text-blue-400',
-    allowedRoles: [0, 1, 2, 3, 4],
+    allowedRoles: [0, 1, 3, 7],
     component: DashboardPage,
     index: true,
   },
@@ -59,28 +141,35 @@ export const navItems: NavItem[] = [
     label: 'Khách hàng',
     icon: School,
     iconClassName: 'text-cyan-300',
-    allowedRoles: [0, 1, 2, 4],
+    allowedRoles: [0, 1, 7],
     children: [
       {
         to: '',
         label: 'Danh sách lớp học',
         icon: ClipboardList,
         iconClassName: 'text-slate-300',
-        allowedRoles: [0, 1, 2, 4],
+        allowedRoles: [0, 1, 7],
         component: CustomersPage,
       },
       {
+        to: '/users',
+        label: 'Người dùng',
+        icon: Users,
+        iconClassName: 'text-blue-300',
+        allowedRoles: [0, 1],
+        component: UsersPage,
+      },
+      {
         to: '/size',
-        label: 'Thông tin học sinh',
-        icon: Ruler,
-        iconClassName: 'text-emerald-300',
-        allowedRoles: [0, 1, 2, 4],
+        label: 'Danh sách lớp học',
+        hidden: true,
+        allowedRoles: [0, 1],
         component: CustomerSizePage,
       },
       {
         to: '/:id',
-        label: 'Chi tiết khách hàng',
-        allowedRoles: [0, 1, 2, 4],
+        label: 'Chi tiết lớp học',
+        allowedRoles: [0, 1, 7],
         component: CustomerDetailPage,
         hidden: true,
       },
@@ -93,6 +182,42 @@ export const navItems: NavItem[] = [
     iconClassName: 'text-indigo-300',
     component: SchedulesPage,
   },
+  {
+    to: '/staff/photographers',
+    label: 'Quản lý thợ',
+    icon: Camera,
+    iconClassName: 'text-amber-300',
+    allowedRoles: [0, 1],
+    component: PhotographersManagePage,
+  },
+  {
+    to: '/settings/costumes',
+    label: 'Quản lý trang phục',
+    icon: Shirt,
+    iconClassName: 'text-fuchsia-300',
+    allowedRoles: [0, 1],
+    children: [
+      {
+        to: '',
+        label: 'Kho trang phục',
+        icon: Shirt,
+        component: CostumesPage,
+      },
+      {
+        to: '/types',
+        label: 'Loại trang phục',
+        icon: Layers,
+        component: CostumeTypesPage,
+      },
+    ],
+  },
+  {
+    to: '/my-portfolio',
+    label: 'Portfolio của tôi',
+    icon: Image,
+    allowedRoles: [3] as UserRole[],
+    component: PhotographerPortfolioPage,
+  },
 ];
 
 export const adminItems: NavItem[] = [
@@ -101,23 +226,36 @@ export const adminItems: NavItem[] = [
     label: 'Quản lý',
     icon: Wrench,
     iconClassName: 'text-amber-300',
-    allowedRoles: [0, 1, 5],
+    allowedRoles: [0, 1],
     children: [
       {
         to: '/finance',
         label: 'Tài chính',
         icon: Banknote,
         iconClassName: 'text-green-300',
-        allowedRoles: [0, 1, 5],
+        allowedRoles: [0, 1],
         component: FinancePage,
+      },
+      {
+        to: '/payment-receipts',
+        label: 'Đối soát tiền cọc',
+        icon: Banknote,
+        allowedRoles: [0, 1],
+        component: SePayReceiptsPage,
+      },
+      {
+        to: '/reports',
+        label: 'Báo cáo dịch vụ và kho',
+        icon: BarChart3,
+        allowedRoles: [0, 1],
+        component: ReportsPage,
       },
       {
         to: '/users',
         label: 'Người dùng',
-        icon: Users,
-        iconClassName: 'text-blue-300',
+        hidden: true,
         allowedRoles: [0, 1],
-        component: UsersPage,
+        component: LegacyUsersRedirect,
       },
       {
         to: '/feedback',
@@ -144,47 +282,6 @@ export const adminItems: NavItem[] = [
         allowedRoles: [0, 1],
         component: CategoriesPage,
       },
-      {
-        to: '/costumes',
-        label: 'Trang phục',
-        icon: Shirt,
-        iconClassName: 'text-fuchsia-300',
-        allowedRoles: [0, 1],
-        component: CostumesPage,
-      },
-      {
-        to: '/costume-types',
-        label: 'Loại trang phục',
-        icon: Layers,
-        iconClassName: 'text-violet-200',
-        allowedRoles: [0, 1],
-        component: CostumeTypesPage,
-      },
-      {
-        to: '/packages',
-        label: 'Gói chụp',
-        icon: Package,
-        iconClassName: 'text-orange-300',
-        allowedRoles: [0, 1, 2, 4],
-        component: PackagesPage,
-      },
     ],
   },
-  {
-    to: '/special',
-    label: 'Đặc biệt',
-    icon: ClipboardList,
-    iconClassName: 'text-slate-300',
-    allowedRoles: [0],
-    children: [
-      {
-        to: '/seasons',
-        label: 'Mùa chụp',
-        icon: Calendar,
-        iconClassName: 'text-indigo-300',
-        allowedRoles: [0],
-        component: SeasonPage, // TODO: create season management page
-      },
-    ],
-  }
 ];

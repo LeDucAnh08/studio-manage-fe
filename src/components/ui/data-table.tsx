@@ -6,6 +6,7 @@ import {
   TableCell,
   TableHead,
   TableHeader,
+  TableFooter,
   TableRow,
 } from '@/components/ui/table';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -42,6 +43,7 @@ interface DataTableProps<T> {
   title?: ReactNode;
   className?: string;
   footer?: ReactNode;
+  tableFooter?: ReactNode;
   rowClassName?: (row: T, index: number) => string;
   rowStyle?: (row: T, index: number) => React.CSSProperties | undefined;
   stickyHeader?: boolean;
@@ -50,6 +52,7 @@ interface DataTableProps<T> {
   textSize?: 'xs' | 'sm';
   onRowClick?: (row: T, index: number) => void;
   pagination?: boolean | PaginationOptions;
+  'aria-label'?: string;
 }
 
 const alignClass = { left: 'text-left', center: 'text-center', right: 'text-right' };
@@ -67,6 +70,7 @@ export function DataTable<T>({
   title,
   className,
   footer,
+  tableFooter,
   rowClassName,
   rowStyle,
   stickyHeader = false,
@@ -75,6 +79,7 @@ export function DataTable<T>({
   textSize = 'sm',
   onRowClick,
   pagination,
+  'aria-label': label = typeof title === 'string' ? title : 'Danh sách dữ liệu',
 }: DataTableProps<T>) {
   const paginationOpts = useMemo<PaginationOptions | null>(
     () => (pagination ? (typeof pagination === 'object' ? pagination : {}) : null),
@@ -121,7 +126,11 @@ export function DataTable<T>({
 
   if (loading) {
     const content = (
-      <div className="flex items-center justify-center py-16 text-muted-foreground">
+      <div
+        role="status"
+        aria-label="Đang tải dữ liệu"
+        className="flex items-center justify-center py-16 text-muted-foreground"
+      >
         <Spinner size="lg" />
       </div>
     );
@@ -153,15 +162,17 @@ export function DataTable<T>({
   const textCls = textSize === 'xs' ? 'text-xs' : 'text-sm';
 
   const table = (
-    <Table className={textCls}>
+    <Table className={cn('min-w-[640px]', textCls)} aria-label={label} containerLabel={label}>
       <TableHeader className={cn('bg-muted/40', stickyHeader && 'sticky top-0 z-10')}>
         <TableRow>
           {columns.map((col) => (
             <TableHead
               key={col.key}
+              scope="col"
+              data-align={col.align ?? 'left'}
               className={cn(
                 cellPad,
-                'font-semibold uppercase tracking-wide text-xs text-muted-foreground',
+                'font-medium text-xs text-muted-foreground',
                 alignClass[col.align ?? 'left'],
                 col.className,
               )}
@@ -177,11 +188,19 @@ export function DataTable<T>({
           return (
             <TableRow
               key={keyExtractor(row, absoluteIndex)}
-              className={cn(
-                rowClassName?.(row, absoluteIndex),
-                onRowClick && 'cursor-pointer',
-              )}
+              className={cn(rowClassName?.(row, absoluteIndex), onRowClick && 'cursor-pointer')}
               style={rowStyle?.(row, absoluteIndex)}
+              tabIndex={onRowClick ? 0 : undefined}
+              onKeyDown={(event) => {
+                if (
+                  !onRowClick ||
+                  event.target !== event.currentTarget ||
+                  (event.key !== 'Enter' && event.key !== ' ')
+                )
+                  return;
+                event.preventDefault();
+                onRowClick(row, absoluteIndex);
+              }}
               onClick={(e) => {
                 if (!onRowClick) return;
                 const target = e.target as HTMLElement;
@@ -192,6 +211,7 @@ export function DataTable<T>({
               {columns.map((col) => (
                 <TableCell
                   key={col.key}
+                  data-align={col.align ?? 'left'}
                   className={cn(cellPad, alignClass[col.align ?? 'left'], col.className)}
                 >
                   {col.render(row, absoluteIndex)}
@@ -201,6 +221,7 @@ export function DataTable<T>({
           );
         })}
       </TableBody>
+      {tableFooter && <TableFooter>{tableFooter}</TableFooter>}
     </Table>
   );
 
@@ -228,13 +249,13 @@ export function DataTable<T>({
   return variant === 'card' ? (
     <div className={wrapperCls}>
       {renderTitle()}
-      <div className="overflow-x-auto">{table}</div>
+      {table}
       {paginationFooter}
       {footer}
     </div>
   ) : (
     <div className={className}>
-      <div className="overflow-x-auto">{table}</div>
+      {table}
       {paginationFooter}
       {footer}
     </div>

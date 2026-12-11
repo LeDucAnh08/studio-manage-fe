@@ -1,10 +1,22 @@
-import { useEffect, useState } from 'react';
-import { School, UserCircle2 } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useForm, Controller } from 'react-hook-form';
 import { toast } from 'react-toastify';
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronRight,
+  Clock3,
+  CheckCircle2,
+  Download,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { transactionService } from '../services/transactionService';
 import { formatDate, formatCurrency } from '../utils/format';
-import type { Transaction, TransactionResponse } from '../types';
+import type { Transaction, TransactionResponse, TransactionTotals } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { useAppDispatch, useAppSelector } from '../store';
 import {
@@ -16,7 +28,6 @@ import { fetchCustomers } from '../store/slices/customersSlice';
 import { fetchCategories } from '../store/slices/categoriesSlice';
 import { fetchUsers } from '../store/slices/usersSlice';
 import {
-  Badge,
   Button,
   Checkbox,
   Combobox,
@@ -27,7 +38,6 @@ import {
   Input,
   Label,
   Modal,
-  PageHeader,
   Select,
   SelectContent,
   SelectItem,
@@ -46,6 +56,9 @@ interface FilterState {
   createdBy: string;
   dateFrom: string;
   dateTo: string;
+  search: string;
+  refundStatus: '' | 'unrefunded';
+  sort: 'date_desc' | 'date_asc';
 }
 
 const defaultFilter: FilterState = {
@@ -55,59 +68,120 @@ const defaultFilter: FilterState = {
   createdBy: '',
   dateFrom: '',
   dateTo: '',
+  search: '',
+  refundStatus: '',
+  sort: 'date_desc',
 };
 
-const ALL = '__all__';
+const AVATAR_TONES = [
+  'bg-sky-500/15 text-sky-700 dark:text-sky-300',
+  'bg-violet-500/15 text-violet-700 dark:text-violet-300',
+  'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+  'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+  'bg-rose-500/15 text-rose-700 dark:text-rose-300',
+];
+
+const shortName = (name?: string) => {
+  const parts = (name || '').trim().split(/\s+/).filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : '';
+};
+
+const avatarTone = (seed: string) => {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  return AVATAR_TONES[hash % AVATAR_TONES.length];
+};
+
+const computeFallbackTotals = (items: TransactionResponse[]): TransactionTotals => {
+  let income = 0;
+  let incomeCount = 0;
+  let expense = 0;
+  let expenseCount = 0;
+  let unrefundedAmount = 0;
+  let unrefundedCount = 0;
+  for (const t of items) {
+    if (t.type === 'income') {
+      income += t.amount;
+      incomeCount += 1;
+    } else {
+      expense += t.amount;
+      expenseCount += 1;
+      if (!t.accountantRefunded) {
+        unrefundedAmount += t.amount;
+        unrefundedCount += 1;
+      }
+    }
+  }
+  return {
+    income,
+    incomeCount,
+    expense,
+    expenseCount,
+    profit: income - expense,
+    unrefundedAmount,
+    unrefundedCount,
+  };
+};
 
 const FinancePage = () => {
   const { user } = useAuth();
   const isAdmin = user?.roles.some((r) => r === 0 || r === 1) ?? false;
-  const canRefund = user?.roles.some((r) => r === 5) ?? false;
+  const canRefund = isAdmin;
 
   const dispatch = useAppDispatch();
-  const { list: transactions, total, summary, loading } = useAppSelector((s) => s.transactions);
+  const {
+    list: transactions,
+    total,
+    totals: serverTotals,
+    summary,
+    loading,
+    error,
+  } = useAppSelector((s) => s.transactions);
   const { list: customers } = useAppSelector((s) => s.customers);
   const { list: categories } = useAppSelector((s) => s.categories);
   const { list: users } = useAppSelector((s) => s.users);
-  const { list: seasons, selectedSeasonId } = useAppSelector((s) => s.seasons);
-  const [filter, setFilter] = useState<FilterState>(defaultFilter);
+
   const [appliedFilter, setAppliedFilter] = useState<FilterState>(defaultFilter);
+  const [searchDraft, setSearchDraft] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [tab, setTab] = useState<'list' | 'summary'>('list');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<TransactionResponse | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+
   const {
     register,
     handleSubmit,
     reset,
     watch,
     control,
-    formState: { isSubmitting },
+    formState: { isSubmitting, errors },
   } = useForm<Partial<Transaction>>();
 
   const selectedType = watch('type');
 
-  const buildListParams = (
-    f: FilterState,
-    p: number,
-    l: number,
-  ): Record<string, string | number> => {
-    const params: Record<string, string | number> = { page: p, limit: l };
-    if (f.type) params.type = f.type;
-    if (f.customer) params.customer = f.customer;
-    if (f.categoryId) params.categoryId = f.categoryId;
-    if (f.createdBy) params.createdBy = f.createdBy;
-    if (f.dateFrom) params.dateFrom = f.dateFrom;
-    if (f.dateTo) params.dateTo = f.dateTo;
-    if (selectedSeasonId) params.season = selectedSeasonId;
-    return params;
-  };
+  const buildListParams = useCallback(
+    (f: FilterState, p: number, l: number): Record<string, string | number> => {
+      const params: Record<string, string | number> = { page: p, limit: l };
+      if (f.type) params.type = f.type;
+      if (f.customer) params.customer = f.customer;
+      if (f.categoryId) params.categoryId = f.categoryId;
+      if (f.createdBy) params.createdBy = f.createdBy;
+      if (f.dateFrom) params.dateFrom = f.dateFrom;
+      if (f.dateTo) params.dateTo = f.dateTo;
+      if (f.search.trim()) params.search = f.search.trim();
+      if (f.refundStatus) params.refundStatus = f.refundStatus;
+      if (f.sort !== 'date_desc') params.sort = f.sort;
+      return params;
+    },
+    [],
+  );
 
   useEffect(() => {
     dispatch(fetchTransactions(buildListParams(appliedFilter, page, pageSize)));
-  }, [dispatch, appliedFilter, page, pageSize, selectedSeasonId]);
+  }, [dispatch, appliedFilter, page, pageSize, buildListParams]);
 
   useEffect(() => {
     dispatch(
@@ -119,21 +193,53 @@ const FinancePage = () => {
   }, [dispatch, appliedFilter.dateFrom, appliedFilter.dateTo]);
 
   useEffect(() => {
-    dispatch(
-      fetchCustomers(
-        selectedSeasonId ? { limit: 200, season: selectedSeasonId } : { limit: 200 },
-      ),
-    );
+    dispatch(fetchCustomers({ limit: 200 }));
     dispatch(fetchCategories());
     if (canRefund) dispatch(fetchUsers());
-  }, [dispatch, canRefund, selectedSeasonId]);
+  }, [dispatch, canRefund]);
+
+  const updateFilter = (patch: Partial<FilterState>) => {
+    setPage(1);
+    setAppliedFilter((prev) => ({ ...prev, ...patch }));
+  };
+
+  const resetFilter = () => {
+    setSearchDraft('');
+    setPage(1);
+    setAppliedFilter(defaultFilter);
+  };
+
+  const hasActiveFilters = useMemo(
+    () =>
+      Boolean(
+        appliedFilter.type ||
+        appliedFilter.customer ||
+        appliedFilter.categoryId ||
+        appliedFilter.createdBy ||
+        appliedFilter.dateFrom ||
+        appliedFilter.dateTo ||
+        appliedFilter.search.trim() ||
+        appliedFilter.refundStatus,
+      ),
+    [appliedFilter],
+  );
+
+  const totals = useMemo(
+    () => serverTotals ?? computeFallbackTotals(transactions),
+    [serverTotals, transactions],
+  );
+
+  const profitMargin = useMemo(() => {
+    if (totals.income <= 0) return null;
+    const pct = (totals.profit / totals.income) * 100;
+    return `${pct.toFixed(1).replace('.', ',')}%`;
+  }, [totals.income, totals.profit]);
 
   const openCreate = () => {
     setEditing(null);
     reset({
       type: 'income',
       date: new Date().toISOString().slice(0, 10),
-      season: selectedSeasonId || undefined,
     });
     setModalOpen(true);
   };
@@ -143,11 +249,21 @@ const FinancePage = () => {
     reset({
       ...t,
       customer: t.customer?._id ?? '',
-      categoryId: t.categoryId._id,
+      categoryId: t.categoryId?._id ?? '',
       date: t.date.slice(0, 10),
       createdBy: t.createdBy?._id ?? '',
     });
     setModalOpen(true);
+  };
+
+  const reloadData = () => {
+    dispatch(fetchTransactions(buildListParams(appliedFilter, page, pageSize)));
+    dispatch(
+      fetchTransactionSummary({
+        dateFrom: appliedFilter.dateFrom,
+        dateTo: appliedFilter.dateTo,
+      }),
+    );
   };
 
   const onSubmit = async (data: Partial<Transaction>) => {
@@ -161,13 +277,7 @@ const FinancePage = () => {
         toast.success('Thêm giao dịch thành công!');
       }
       setModalOpen(false);
-      dispatch(fetchTransactions(buildListParams(appliedFilter, page, pageSize)));
-      dispatch(
-        fetchTransactionSummary({
-          dateFrom: appliedFilter.dateFrom,
-          dateTo: appliedFilter.dateTo,
-        }),
-      );
+      reloadData();
     } catch {
       toast.error('Có lỗi xảy ra, vui lòng thử lại.');
     }
@@ -177,6 +287,7 @@ const FinancePage = () => {
     dispatch(patchTransaction({ id: t._id, changes: { accountantRefunded: value } }));
     try {
       await transactionService.update(t._id, { accountantRefunded: value });
+      reloadData();
     } catch {
       dispatch(patchTransaction({ id: t._id, changes: { accountantRefunded: !value } }));
       toast.error('Không thể cập nhật trạng thái hoàn tiền.');
@@ -188,27 +299,59 @@ const FinancePage = () => {
     try {
       await transactionService.remove(confirmId);
       toast.success('Đã xoá giao dịch.');
-      dispatch(fetchTransactions(buildListParams(appliedFilter, page, pageSize)));
-      dispatch(
-        fetchTransactionSummary({
-          dateFrom: appliedFilter.dateFrom,
-          dateTo: appliedFilter.dateTo,
-        }),
-      );
+      reloadData();
     } catch {
       toast.error('Xoá thất bại, vui lòng thử lại.');
     }
     setConfirmId(null);
   };
 
-  const applyFilter = () => {
-    setPage(1);
-    setAppliedFilter(filter);
-  };
-  const resetFilter = () => {
-    setFilter(defaultFilter);
-    setAppliedFilter(defaultFilter);
-    setPage(1);
+  const handleExportExcel = async () => {
+    setExporting(true);
+    try {
+      const response = await transactionService.getAll(buildListParams(appliedFilter, 1, 5000));
+      const ExcelJS = (await import('exceljs')).default;
+      const workbook = new ExcelJS.Workbook();
+      const sheet = workbook.addWorksheet('Tài chính');
+      sheet.columns = [
+        { header: 'Ngày', key: 'date', width: 14 },
+        { header: 'Loại', key: 'type', width: 10 },
+        { header: 'Danh mục', key: 'category', width: 24 },
+        { header: 'Lớp', key: 'customer', width: 18 },
+        { header: 'Mô tả', key: 'description', width: 34 },
+        { header: 'Người thực hiện', key: 'createdBy', width: 22 },
+        { header: 'Số tiền (VND)', key: 'amount', width: 18 },
+        { header: 'KT hoàn tiền', key: 'refunded', width: 16 },
+      ];
+      for (const t of response.data) {
+        sheet.addRow({
+          date: formatDate(t.date),
+          type: t.type === 'income' ? 'Thu' : 'Chi',
+          category: t.categoryId?.name ?? '',
+          customer: t.customer?.className ?? '',
+          description: t.description ?? '',
+          createdBy: t.createdBy?.name ?? t.createdBy?.username ?? '',
+          amount: t.type === 'expense' ? -t.amount : t.amount,
+          refunded: t.type === 'expense' ? (t.accountantRefunded ? 'Đã hoàn' : 'Chưa hoàn') : '—',
+        });
+      }
+      sheet.getRow(1).font = { bold: true };
+      const buffer = await workbook.xlsx.writeBuffer();
+      const blob = new Blob([buffer], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `tai-chinh-${new Date().toISOString().slice(0, 10)}.xlsx`;
+      link.click();
+      URL.revokeObjectURL(url);
+      toast.success('Đã xuất file Excel.');
+    } catch {
+      toast.error('Không thể xuất file Excel.');
+    } finally {
+      setExporting(false);
+    }
   };
 
   const filteredCategories = categories.filter((c) => !selectedType || c.type === selectedType);
@@ -222,48 +365,99 @@ const FinancePage = () => {
     { income: 0, expense: 0, profit: 0 },
   );
 
+  const transactionDescription = (t: TransactionResponse) =>
+    [formatDate(t.date), t.categoryId?.name, formatCurrency(t.amount)].filter(Boolean).join(' · ');
+
+  const pagination = {
+    page,
+    pageSize,
+    total,
+    onPageChange: setPage,
+    onPageSizeChange: (size: number) => {
+      setPageSize(size);
+      setPage(1);
+    },
+  };
+
   const txColumns: Column<TransactionResponse>[] = [
-    { key: 'date', header: 'Ngày', render: (t) => formatDate(t.date) },
     {
-      key: 'type',
-      header: 'Loại',
-      render: (t) => (
-        <Badge
-          variant="outline"
-          className={cn(
-            'border-transparent',
-            t.type === 'income'
-              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-              : 'bg-rose-500/15 text-rose-600 dark:text-rose-400',
-          )}
+      key: 'date',
+      header: (
+        <button
+          type="button"
+          className="inline-flex items-center gap-1 font-semibold hover:text-foreground"
+          onClick={() =>
+            updateFilter({ sort: appliedFilter.sort === 'date_desc' ? 'date_asc' : 'date_desc' })
+          }
         >
-          {t.type === 'income' ? 'Thu' : 'Chi'}
-        </Badge>
+          Ngày
+          {appliedFilter.sort === 'date_desc' ? (
+            <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+          ) : (
+            <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+          )}
+        </button>
+      ),
+      render: (t) => (
+        <span className="tabular-nums text-muted-foreground">{formatDate(t.date)}</span>
       ),
     },
     {
       key: 'category',
       header: 'Danh mục',
-      className: 'text-muted-foreground',
-      render: (t) => t.categoryId?.name ?? '—',
+      render: (t) => (
+        <div className="inline-flex items-center gap-2 max-w-[190px]">
+          <span
+            aria-hidden="true"
+            className={cn(
+              'h-2 w-2 rounded-full shrink-0',
+              t.type === 'income' ? 'bg-emerald-500' : 'bg-rose-500',
+            )}
+          />
+          <span className="truncate font-medium">{t.categoryId?.name ?? '—'}</span>
+        </div>
+      ),
     },
     {
       key: 'class',
       header: 'Lớp',
-      className: 'text-muted-foreground',
-      render: (t) => t.customer?.className ?? '—',
+      render: (t) =>
+        t.customer?.className ? (
+          <span className="font-medium">{t.customer.className}</span>
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        ),
     },
     {
       key: 'description',
       header: 'Mô tả',
-      className: 'text-muted-foreground',
-      render: (t) => t.description,
+      render: (t) => (
+        <span className="text-muted-foreground line-clamp-1">{t.description || '—'}</span>
+      ),
     },
     {
       key: 'createdBy',
       header: 'Người thực hiện',
-      className: 'text-muted-foreground',
-      render: (t) => t.createdBy?.name ?? t.createdBy?.username ?? '—',
+      render: (t) => {
+        const displayName = t.createdBy?.name ?? t.createdBy?.username;
+        if (!displayName) return <span className="text-muted-foreground">—</span>;
+        const short = shortName(displayName) || displayName;
+        const initial = short[0]?.toUpperCase() || '?';
+        return (
+          <span className="inline-flex items-center gap-2 whitespace-nowrap">
+            <span
+              aria-hidden="true"
+              className={cn(
+                'inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold shrink-0',
+                avatarTone(displayName),
+              )}
+            >
+              {initial}
+            </span>
+            <span className="text-sm">{short}</span>
+          </span>
+        );
+      },
     },
     {
       key: 'amount',
@@ -272,8 +466,8 @@ const FinancePage = () => {
       render: (t) => (
         <span
           className={cn(
-            'font-medium',
-            t.type === 'income' ? 'text-emerald-600' : 'text-rose-600',
+            'font-semibold tabular-nums whitespace-nowrap',
+            t.type === 'income' ? 'staff-ink-success' : 'staff-ink-danger',
           )}
         >
           {t.type === 'expense' ? '-' : '+'}
@@ -283,37 +477,76 @@ const FinancePage = () => {
     },
     {
       key: 'refund',
-      header: 'KT hoàn tiền',
+      header: 'KT hoàn',
       align: 'center',
-      render: (t) => (
-        <Checkbox
-          checked={!!t.accountantRefunded}
-          disabled={!canRefund}
-          onCheckedChange={(c) => toggleRefund(t, !!c)}
-        />
-      ),
+      render: (t) => {
+        if (t.type === 'income') {
+          return (
+            <div className="inline-flex items-center justify-center gap-1.5">
+              <span className="text-muted-foreground">—</span>
+              <Checkbox
+                className="sr-only"
+                aria-label={`Đã hoàn tiền: ${transactionDescription(t)}`}
+                checked={!!t.accountantRefunded}
+                disabled={!canRefund}
+                onCheckedChange={(c) => toggleRefund(t, !!c)}
+              />
+            </div>
+          );
+        }
+        const refunded = !!t.accountantRefunded;
+        return (
+          <label
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap transition-colors',
+              canRefund ? 'cursor-pointer' : 'opacity-70',
+              refunded
+                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                : 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300',
+            )}
+          >
+            <Checkbox
+              className="sr-only"
+              aria-label={`Đã hoàn tiền: ${transactionDescription(t)}`}
+              checked={refunded}
+              disabled={!canRefund}
+              onCheckedChange={(c) => toggleRefund(t, !!c)}
+            />
+            {refunded ? (
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <Clock3 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            )}
+            <span>{refunded ? 'Đã hoàn' : 'Chưa hoàn'}</span>
+          </label>
+        );
+      },
     },
     {
       key: 'actions',
       header: '',
       align: 'right',
       render: (t) => (
-        <span className="space-x-2">
+        <span className="staff-row-actions inline-flex items-center justify-end gap-1">
           <Button
-            variant="link"
+            type="button"
+            variant="ghost"
             size="sm"
-            className="h-auto p-0 text-xs"
+            className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground"
+            aria-label={`Sửa giao dịch ${transactionDescription(t)}`}
             onClick={() => openEdit(t)}
           >
-            Sửa
+            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
           </Button>
           <Button
-            variant="link"
+            type="button"
+            variant="ghost"
             size="sm"
-            className="h-auto p-0 text-xs text-destructive"
+            className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
+            aria-label={`Xoá giao dịch ${transactionDescription(t)}`}
             onClick={() => setConfirmId(t._id)}
           >
-            Xoá
+            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
           </Button>
         </span>
       ),
@@ -336,15 +569,15 @@ const FinancePage = () => {
     },
     {
       key: 'income',
-      header: <span className="text-emerald-600">Tổng thu</span>,
+      header: <span className="staff-ink-success">Tổng thu</span>,
       align: 'right',
-      render: (row) => <span className="text-emerald-600">{formatCurrency(row.income)}</span>,
+      render: (row) => <span className="staff-ink-success">{formatCurrency(row.income)}</span>,
     },
     {
       key: 'expense',
-      header: <span className="text-rose-600">Tổng chi</span>,
+      header: <span className="staff-ink-danger">Tổng chi</span>,
       align: 'right',
-      render: (row) => <span className="text-rose-600">{formatCurrency(row.expense)}</span>,
+      render: (row) => <span className="staff-ink-danger">{formatCurrency(row.expense)}</span>,
     },
     {
       key: 'profit',
@@ -352,10 +585,7 @@ const FinancePage = () => {
       align: 'right',
       render: (row) => (
         <span
-          className={cn(
-            'font-medium',
-            row.profit >= 0 ? 'text-emerald-600' : 'text-rose-600',
-          )}
+          className={cn('font-medium', row.profit >= 0 ? 'staff-ink-success' : 'staff-ink-danger')}
         >
           {formatCurrency(row.profit)}
         </span>
@@ -364,355 +594,360 @@ const FinancePage = () => {
   ];
 
   return (
-    <div>
-      <PageHeader
-        kicker="Finance"
-        title="Quản lý Thu Chi"
-        description="Theo dõi thu chi, lọc theo lớp, danh mục và khoảng thời gian."
-        action={
-          <Button variant="gradient" onClick={openCreate}>
-            + Thêm giao dịch
-          </Button>
-        }
-      />
-
-      {/* Filters */}
-      <div className="rounded-xl border bg-card p-4 mb-5 space-y-4">
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-          <FormField label="Loại giao dịch">
-            <Select
-              value={filter.type || ALL}
-              onValueChange={(v) => setFilter((f) => ({ ...f, type: v === ALL ? '' : v }))}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ALL}>Tất cả loại</SelectItem>
-                <SelectItem value="income">Thu</SelectItem>
-                <SelectItem value="expense">Chi</SelectItem>
-              </SelectContent>
-            </Select>
-          </FormField>
-          <FormField label="Lớp">
-            <Combobox
-              options={[
-                { value: '', label: 'Tất cả lớp' },
-                ...customers.map((c) => ({
-                  value: c._id,
-                  label: `${c.className} - ${c.school}`,
-                })),
-              ]}
-              value={filter.customer}
-              onChange={(v) => setFilter((f) => ({ ...f, customer: v }))}
-              placeholder="Tất cả lớp"
-            />
-          </FormField>
-          <FormField label="Danh mục" className="col-span-2 md:col-span-1">
-            <Combobox
-              options={[
-                { value: '', label: 'Tất cả danh mục' },
-                ...categories.map((c) => ({ value: c._id, label: c.name })),
-              ]}
-              value={filter.categoryId}
-              onChange={(v) => setFilter((f) => ({ ...f, categoryId: v }))}
-              placeholder="Tất cả danh mục"
-            />
-          </FormField>
+    <div className="staff-finance space-y-5">
+      {/* Header matching mockup */}
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Tài chính</h1>
+          <p className="text-sm text-muted-foreground mt-0.5">{total} giao dịch</p>
         </div>
 
-        {canRefund && (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <FormField label="Người thực hiện">
-              <Combobox
-                options={[
-                  { value: '', label: 'Tất cả người thực hiện' },
-                  ...users.map((u) => ({ value: u._id, label: u.name ?? u.username })),
-                ]}
-                value={filter.createdBy}
-                onChange={(v) => setFilter((f) => ({ ...f, createdBy: v }))}
-                placeholder="Tất cả người thực hiện"
-              />
-            </FormField>
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              updateFilter({ search: searchDraft });
+            }}
+            className="relative w-full sm:w-56"
+          >
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <Input
+              value={searchDraft}
+              onChange={(e) => {
+                const value = e.target.value;
+                setSearchDraft(value);
+                if (!value && appliedFilter.search) updateFilter({ search: '' });
+              }}
+              placeholder="Tìm mô tả..."
+              aria-label="Tìm mô tả"
+              className="pl-9 pr-8 h-9"
+            />
+            {searchDraft && (
+              <button
+                type="button"
+                aria-label="Xoá từ khoá tìm kiếm"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                onClick={() => {
+                  setSearchDraft('');
+                  updateFilter({ search: '' });
+                }}
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </form>
 
-        <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-3 items-end">
-          <FormField label="Từ ngày">
-            <DatePicker
-              value={filter.dateFrom}
-              onChange={(v) => setFilter((f) => ({ ...f, dateFrom: v ?? '' }))}
-              placeholder="Từ ngày"
-            />
-          </FormField>
-          <FormField label="Đến ngày">
-            <DatePicker
-              value={filter.dateTo}
-              onChange={(v) => setFilter((f) => ({ ...f, dateTo: v ?? '' }))}
-              placeholder="Đến ngày"
-            />
-          </FormField>
-          <div className="flex gap-2 md:justify-end">
-            <Button variant="gradient" onClick={applyFilter} className="flex-1 md:flex-none min-w-[96px]">
-              Lọc
-            </Button>
-            <Button variant="outline" onClick={resetFilter} className="flex-1 md:flex-none min-w-[88px]">
-              Xoá
-            </Button>
-          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-9"
+            disabled={exporting}
+            onClick={() => void handleExportExcel()}
+          >
+            <Download className="h-4 w-4 mr-1.5" aria-hidden="true" />
+            {exporting ? 'Đang xuất…' : 'Xuất Excel'}
+          </Button>
+
+          <Button variant="gradient" size="sm" className="h-9" onClick={openCreate}>
+            <Plus className="h-4 w-4 mr-1" aria-hidden="true" />+ Thêm giao dịch
+          </Button>
         </div>
       </div>
 
-      {/* Tabs */}
-      <div className="flex gap-2 mb-4 flex-wrap">
-        <Button
-          variant={tab === 'list' ? 'gradient' : 'outline'}
-          onClick={() => setTab('list')}
+      {/* 4 KPI Summary Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+        <div className="rounded-xl border bg-card p-4">
+          <p className="text-xs font-medium text-muted-foreground">Tổng thu</p>
+          <p className="mt-1 text-2xl font-bold tabular-nums staff-ink-success">
+            {formatCurrency(totals.income)}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">{totals.incomeCount} giao dịch</p>
+        </div>
+
+        <div className="rounded-xl border bg-card p-4">
+          <p className="text-xs font-medium text-muted-foreground">Tổng chi</p>
+          <p className="mt-1 text-2xl font-bold tabular-nums staff-ink-danger">
+            {formatCurrency(totals.expense)}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">{totals.expenseCount} giao dịch</p>
+        </div>
+
+        <div className="rounded-xl border bg-card p-4">
+          <p className="text-xs font-medium text-muted-foreground">Lợi nhuận</p>
+          <p
+            className={cn(
+              'mt-1 text-2xl font-bold tabular-nums',
+              totals.profit >= 0 ? 'staff-ink-success' : 'staff-ink-danger',
+            )}
+          >
+            {formatCurrency(totals.profit)}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {profitMargin ? `Biên lợi nhuận ${profitMargin}` : 'Chưa có doanh thu'}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          aria-pressed={appliedFilter.refundStatus === 'unrefunded'}
+          onClick={() =>
+            updateFilter({
+              refundStatus: appliedFilter.refundStatus === 'unrefunded' ? '' : 'unrefunded',
+              type: appliedFilter.refundStatus === 'unrefunded' ? appliedFilter.type : '',
+            })
+          }
+          className={cn(
+            'rounded-xl border bg-card p-4 text-left transition-colors flex items-center justify-between gap-2 hover:bg-muted/40',
+            appliedFilter.refundStatus === 'unrefunded' &&
+              'border-amber-500 ring-2 ring-amber-500/20',
+          )}
         >
-          Danh sách
-        </Button>
-        <Button
-          variant={tab === 'summary' ? 'gradient' : 'outline'}
-          onClick={() => setTab('summary')}
-        >
-          Tổng hợp theo lớp
-        </Button>
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-muted-foreground">Chưa hoàn tiền</p>
+            <p className="mt-1 text-2xl font-bold tabular-nums text-amber-600 dark:text-amber-400">
+              {formatCurrency(totals.unrefundedAmount)}
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {totals.unrefundedCount} khoản ·{' '}
+              {appliedFilter.refundStatus === 'unrefunded' ? 'Đang lọc · Bấm để bỏ' : 'Bấm để lọc'}
+            </p>
+          </div>
+          <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" aria-hidden="true" />
+        </button>
+      </div>
+
+      {error && (
+        <div role="alert" className="rounded-lg border bg-card p-4">
+          <p>Chưa tải được dữ liệu thu chi mới.</p>
+          <Button className="mt-3" variant="outline" onClick={reloadData}>
+            Thử lại
+          </Button>
+        </div>
+      )}
+
+      {/* Compact filter & view toolbar */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="inline-flex rounded-lg border bg-card p-0.5">
+          <Button
+            type="button"
+            size="sm"
+            variant={tab === 'list' ? 'default' : 'ghost'}
+            aria-pressed={tab === 'list'}
+            onClick={() => setTab('list')}
+            className="h-8 px-3"
+          >
+            Danh sách
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={tab === 'summary' ? 'default' : 'ghost'}
+            aria-pressed={tab === 'summary'}
+            onClick={() => setTab('summary')}
+            className="h-8 px-3"
+          >
+            Tổng hợp theo lớp
+          </Button>
+        </div>
+
+        <div className="inline-flex rounded-lg border bg-card p-0.5">
+          {[
+            { value: '', label: 'Tất cả', dot: '' },
+            { value: 'income', label: 'Thu', dot: 'bg-emerald-500' },
+            { value: 'expense', label: 'Chi', dot: 'bg-rose-500' },
+          ].map((item) => {
+            const active = appliedFilter.type === item.value;
+            return (
+              <button
+                key={item.value || 'all'}
+                type="button"
+                aria-pressed={active}
+                onClick={() => updateFilter({ type: item.value })}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                  active
+                    ? 'bg-secondary text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                {item.dot && <span className={cn('h-1.5 w-1.5 rounded-full', item.dot)} />}
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="w-44">
+          <Combobox
+            id="finance-filter-class"
+            aria-label="Lọc theo lớp"
+            options={[
+              { value: '', label: 'Tất cả lớp' },
+              ...customers.map((c) => ({
+                value: c._id,
+                label: `${c.className} - ${c.school}`,
+              })),
+            ]}
+            value={appliedFilter.customer}
+            onChange={(v) => updateFilter({ customer: v })}
+            placeholder="Tất cả lớp"
+          />
+        </div>
+
+        <div className="w-44">
+          <Combobox
+            id="finance-filter-category"
+            aria-label="Lọc theo danh mục"
+            options={[
+              { value: '', label: 'Tất cả danh mục' },
+              ...categories.map((c) => ({ value: c._id, label: c.name })),
+            ]}
+            value={appliedFilter.categoryId}
+            onChange={(v) => updateFilter({ categoryId: v })}
+            placeholder="Tất cả danh mục"
+          />
+        </div>
+
+        {canRefund && (
+          <div className="w-44">
+            <Combobox
+              id="finance-filter-user"
+              aria-label="Lọc theo người thực hiện"
+              options={[
+                { value: '', label: 'Tất cả người thực hiện' },
+                ...users.map((u) => ({ value: u._id, label: u.name ?? u.username })),
+              ]}
+              value={appliedFilter.createdBy}
+              onChange={(v) => updateFilter({ createdBy: v })}
+              placeholder="Tất cả người thực hiện"
+            />
+          </div>
+        )}
+
+        <div className="flex items-center gap-1.5">
+          <DatePicker
+            id="finance-filter-from"
+            aria-label="Từ ngày"
+            value={appliedFilter.dateFrom}
+            onChange={(v) => updateFilter({ dateFrom: v ?? '' })}
+            placeholder="Từ ngày"
+          />
+          <span className="text-muted-foreground text-xs">–</span>
+          <DatePicker
+            id="finance-filter-to"
+            aria-label="Đến ngày"
+            value={appliedFilter.dateTo}
+            onChange={(v) => updateFilter({ dateTo: v ?? '' })}
+            placeholder="Đến ngày"
+          />
+        </div>
+
+        {hasActiveFilters && (
+          <Button type="button" variant="ghost" size="sm" onClick={resetFilter} className="h-8">
+            <X className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
+            Xóa bộ lọc
+          </Button>
+        )}
       </div>
 
       {tab === 'list' &&
         (loading ? (
           <TableSkeleton cols={8} />
         ) : (
-          <>
-            <div className="hidden md:block">
-              <DataTable<TransactionResponse>
-                data={transactions}
-                keyExtractor={(t) => t._id}
-                emptyTitle="Chưa có dữ liệu"
-                columns={txColumns}
-                pagination={{
-                  serverSide: true,
-                  page,
-                  pageSize,
-                  total,
-                  onPageChange: setPage,
-                  onPageSizeChange: (size: number) => {
-                    setPageSize(size);
-                    setPage(1);
-                  },
-                }}
-              />
+          <div className="min-w-0 space-y-2">
+            <DataTable<TransactionResponse>
+              aria-label="Danh sách giao dịch"
+              className="staff-finance-table"
+              data={transactions}
+              keyExtractor={(t) => t._id}
+              emptyTitle="Chưa có dữ liệu"
+              columns={txColumns}
+              pagination={{
+                serverSide: true,
+                ...pagination,
+              }}
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-4 py-2.5 text-xs">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="text-muted-foreground">Theo bộ lọc:</span>
+                <span className="font-semibold staff-ink-success">
+                  Thu +{formatCurrency(totals.income)}
+                </span>
+                <span className="text-muted-foreground">·</span>
+                <span className="font-semibold staff-ink-danger">
+                  Tổng chi -{formatCurrency(totals.expense)}
+                </span>
+                <span className="text-muted-foreground">·</span>
+                <span className="font-semibold text-amber-600 dark:text-amber-400">
+                  Chi chưa hoàn -{formatCurrency(totals.unrefundedAmount)}
+                </span>
+              </div>
+              <span className="text-muted-foreground tabular-nums">
+                {total > 0
+                  ? `Hiển thị ${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, total)} trên ${total}`
+                  : '0 giao dịch'}
+              </span>
             </div>
-
-            <div className="md:hidden space-y-3">
-              {transactions.map((t) => (
-                <div key={t._id} className="rounded-xl border bg-card p-4">
-                  <div className="flex items-start justify-between mb-2 gap-2">
-                    <div className="min-w-0">
-                      <div className="text-sm text-muted-foreground">{formatDate(t.date)}</div>
-                      <div className="text-sm font-medium mt-0.5">
-                        {t.categoryId?.name ?? '—'}
-                      </div>
-                      {t.customer && (
-                        <div className="text-xs text-muted-foreground">{t.customer.className}</div>
-                      )}
-                      {t.description && (
-                        <div className="text-xs text-muted-foreground mt-0.5">{t.description}</div>
-                      )}
-                      {t.createdBy && (
-                        <div className="text-xs text-muted-foreground mt-0.5 inline-flex items-center gap-1.5">
-                          <UserCircle2 className="h-3.5 w-3.5 text-indigo-400" />
-                          <span>{t.createdBy.name ?? t.createdBy.username}</span>
-                        </div>
-                      )}
-                    </div>
-                    <div className="text-right shrink-0">
-                      <Badge
-                        variant="outline"
-                        className={cn(
-                          'border-transparent',
-                          t.type === 'income'
-                            ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                            : 'bg-rose-500/15 text-rose-600 dark:text-rose-400',
-                        )}
-                      >
-                        {t.type === 'income' ? 'Thu' : 'Chi'}
-                      </Badge>
-                      <div
-                        className={cn(
-                          'font-semibold text-sm mt-1',
-                          t.type === 'income' ? 'text-emerald-500' : 'text-rose-500',
-                        )}
-                      >
-                        {t.type === 'expense' ? '-' : '+'}
-                        {formatCurrency(t.amount)}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex gap-4 pt-2 border-t items-center">
-                    <label className="flex items-center gap-1.5 text-xs text-muted-foreground mr-auto">
-                      <Checkbox
-                        checked={!!t.accountantRefunded}
-                        disabled={!canRefund}
-                        onCheckedChange={(c) => toggleRefund(t, !!c)}
-                      />
-                      KT hoàn tiền
-                    </label>
-                    <Button
-                      variant="link"
-                      size="sm"
-                      className="h-auto p-0 text-xs"
-                      onClick={() => openEdit(t)}
-                    >
-                      Sửa
-                    </Button>
-                    <Button
-                      variant="link"
-                      size="sm"
-                      className="h-auto p-0 text-xs text-destructive"
-                      onClick={() => setConfirmId(t._id)}
-                    >
-                      Xoá
-                    </Button>
-                  </div>
-                </div>
-              ))}
-              {transactions.length === 0 && (
-                <div className="rounded-xl border bg-card py-10 text-center text-muted-foreground">
-                  Chưa có dữ liệu
-                </div>
-              )}
-            </div>
-          </>
+          </div>
         ))}
 
       {tab === 'summary' && (
-        <>
-          <div className="hidden md:block">
-            <DataTable<SummaryRow>
-              data={summary}
-              keyExtractor={(row) => row._id ?? 'unknown'}
-              emptyTitle="Chưa có dữ liệu"
-              columns={summaryColumns}
-              pagination
-              footer={
-                summary.length > 0 ? (
-                  <tr className="border-t bg-muted/40 font-semibold">
-                    <td className="px-3 py-2" colSpan={2}>
-                      Tổng cộng
-                    </td>
-                    <td className="px-3 py-2 text-right text-emerald-600">
-                      {formatCurrency(grandTotal.income)}
-                    </td>
-                    <td className="px-3 py-2 text-right text-rose-600">
-                      {formatCurrency(grandTotal.expense)}
-                    </td>
-                    <td
-                      className={cn(
-                        'px-3 py-2 text-right',
-                        grandTotal.profit >= 0 ? 'text-emerald-600' : 'text-rose-600',
-                      )}
-                    >
-                      {formatCurrency(grandTotal.profit)}
-                    </td>
-                  </tr>
-                ) : undefined
-              }
-            />
-          </div>
-
-          <div className="md:hidden space-y-3">
-            {summary.map((row) => (
-              <div key={row._id ?? 'unknown'} className="rounded-xl border bg-card p-4">
-                <div className="font-semibold mb-0.5">
-                  {row.customer?.className ?? '(Không có lớp)'}
-                </div>
-                {row.customer?.school && (
-                  <div className="text-sm text-muted-foreground mb-2 inline-flex items-center gap-1.5">
-                    <School className="h-4 w-4 text-sky-500" />
-                    <span>{row.customer.school}</span>
-                  </div>
-                )}
-                <div className="grid grid-cols-3 gap-2 text-center text-sm">
-                  <div>
-                    <div className="text-xs text-muted-foreground">Thu</div>
-                    <div className="text-emerald-500 font-medium">
-                      {formatCurrency(row.income)}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-muted-foreground">Chi</div>
-                    <div className="text-rose-500 font-medium">{formatCurrency(row.expense)}</div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-muted-foreground">Lợi nhuận</div>
-                    <div
-                      className={cn(
-                        'font-semibold',
-                        row.profit >= 0 ? 'text-emerald-500' : 'text-rose-500',
-                      )}
-                    >
-                      {formatCurrency(row.profit)}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ))}
-            {summary.length > 0 && (
-              <div className="rounded-xl border bg-muted/40 p-4">
-                <div className="font-semibold mb-2">Tổng cộng</div>
-                <div className="grid grid-cols-3 gap-2 text-center text-sm">
-                  <div>
-                    <div className="text-xs text-muted-foreground">Thu</div>
-                    <div className="text-emerald-500 font-semibold">
-                      {formatCurrency(grandTotal.income)}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-muted-foreground">Chi</div>
-                    <div className="text-rose-500 font-semibold">
-                      {formatCurrency(grandTotal.expense)}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-muted-foreground">Lợi nhuận</div>
-                    <div
-                      className={cn(
-                        'font-semibold',
-                        grandTotal.profit >= 0 ? 'text-emerald-500' : 'text-rose-500',
-                      )}
-                    >
-                      {formatCurrency(grandTotal.profit)}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-            {summary.length === 0 && (
-              <div className="rounded-xl border bg-card py-10 text-center text-muted-foreground">
-                Chưa có dữ liệu
-              </div>
-            )}
-          </div>
-        </>
+        <div className="min-w-0">
+          <DataTable<SummaryRow>
+            aria-label="Tổng hợp thu chi theo lớp"
+            data={summary}
+            keyExtractor={(row) => row._id ?? 'unknown'}
+            emptyTitle="Chưa có dữ liệu"
+            columns={summaryColumns}
+            pagination
+            tableFooter={
+              summary.length > 0 ? (
+                <tr className="border-t bg-muted/40 font-semibold">
+                  <td className="px-3 py-2" colSpan={2}>
+                    Tổng cộng
+                  </td>
+                  <td className="px-3 py-2 text-right staff-ink-success">
+                    {formatCurrency(grandTotal.income)}
+                  </td>
+                  <td className="px-3 py-2 text-right staff-ink-danger">
+                    {formatCurrency(grandTotal.expense)}
+                  </td>
+                  <td
+                    className={cn(
+                      'px-3 py-2 text-right',
+                      grandTotal.profit >= 0 ? 'staff-ink-success' : 'staff-ink-danger',
+                    )}
+                  >
+                    {formatCurrency(grandTotal.profit)}
+                  </td>
+                </tr>
+              ) : undefined
+            }
+          />
+        </div>
       )}
 
       <Modal
         open={modalOpen}
         onOpenChange={setModalOpen}
         title={editing ? 'Sửa giao dịch' : 'Thêm giao dịch'}
+        description="Ngày, danh mục và số tiền của giao dịch; giữ nguyên liên kết hồ sơ hiện có."
         size="lg"
       >
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-3">
+        <form onSubmit={handleSubmit(onSubmit)} aria-busy={isSubmitting} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <FormField label="Loại" required>
+            <FormField label="Loại" required htmlFor="finance-type">
               <Controller
                 name="type"
                 control={control}
                 rules={{ required: true }}
                 render={({ field }) => (
                   <Select value={field.value ?? 'income'} onValueChange={field.onChange}>
-                    <SelectTrigger>
+                    <SelectTrigger id="finance-type" aria-required="true">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -723,49 +958,77 @@ const FinancePage = () => {
                 )}
               />
             </FormField>
-            <FormField label="Danh mục" required>
-              <Controller
-                name="categoryId"
-                control={control}
-                rules={{ required: true }}
-                render={({ field }) => {
-                  const value =
-                    typeof field.value === 'object' && field.value !== null
-                      ? (field.value as { _id: string })._id
-                      : ((field.value as string | undefined) ?? '');
-                  return (
-                    <Combobox
-                      options={filteredCategories.map((c) => ({ value: c._id, label: c.name }))}
-                      value={value}
+            <FormField
+              label="Danh mục"
+              required
+              htmlFor="finance-category"
+              error={errors.categoryId ? 'Vui lòng chọn danh mục.' : undefined}
+            >
+              {(controlProps) => (
+                <Controller
+                  name="categoryId"
+                  control={control}
+                  rules={{ required: true }}
+                  render={({ field }) => {
+                    const value =
+                      typeof field.value === 'object' && field.value !== null
+                        ? (field.value as { _id: string })._id
+                        : ((field.value as string | undefined) ?? '');
+                    return (
+                      <Combobox
+                        {...controlProps}
+                        ref={field.ref}
+                        options={filteredCategories.map((c) => ({ value: c._id, label: c.name }))}
+                        value={value}
+                        onChange={field.onChange}
+                        placeholder="-- Chọn danh mục --"
+                      />
+                    );
+                  }}
+                />
+              )}
+            </FormField>
+            <FormField
+              label="Số tiền"
+              required
+              htmlFor="amount"
+              error={errors.amount ? 'Vui lòng nhập số tiền không âm.' : undefined}
+            >
+              <div className="relative">
+                <Input
+                  id="amount"
+                  type="number"
+                  className="pr-8"
+                  {...register('amount', { required: true, valueAsNumber: true, min: 0 })}
+                />
+                <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
+                  đ
+                </span>
+              </div>
+            </FormField>
+            <FormField
+              label="Ngày"
+              required
+              htmlFor="date"
+              error={errors.date ? 'Vui lòng chọn ngày.' : undefined}
+            >
+              {(controlProps) => (
+                <Controller
+                  name="date"
+                  control={control}
+                  rules={{ required: true }}
+                  render={({ field }) => (
+                    <DatePicker
+                      {...controlProps}
+                      value={field.value}
                       onChange={field.onChange}
-                      placeholder="-- Chọn danh mục --"
+                      placeholder="Chọn ngày"
                     />
-                  );
-                }}
-              />
+                  )}
+                />
+              )}
             </FormField>
-            <FormField label="Số tiền" required htmlFor="amount">
-              <Input
-                id="amount"
-                type="number"
-                {...register('amount', { required: true, valueAsNumber: true, min: 0 })}
-              />
-            </FormField>
-            <FormField label="Ngày" required htmlFor="date">
-              <Controller
-                name="date"
-                control={control}
-                rules={{ required: true }}
-                render={({ field }) => (
-                  <DatePicker
-                    value={field.value}
-                    onChange={field.onChange}
-                    placeholder="Chọn ngày"
-                  />
-                )}
-              />
-            </FormField>
-            <FormField label="Lớp (tuỳ chọn)" className="sm:col-span-2">
+            <FormField label="Lớp (tuỳ chọn)" htmlFor="finance-class" className="sm:col-span-2">
               <Controller
                 name="customer"
                 control={control}
@@ -776,6 +1039,7 @@ const FinancePage = () => {
                       : ((field.value as string | undefined) ?? '');
                   return (
                     <Combobox
+                      id="finance-class"
                       options={customers.map((c) => ({
                         value: c._id,
                         label: `${c.className} – ${c.school}`,
@@ -789,7 +1053,7 @@ const FinancePage = () => {
               />
             </FormField>
             {isAdmin && (
-              <FormField label="Người thực hiện" className="sm:col-span-2">
+              <FormField label="Người thực hiện" htmlFor="finance-user" className="sm:col-span-2">
                 <Controller
                   name="createdBy"
                   control={control}
@@ -800,6 +1064,7 @@ const FinancePage = () => {
                         : ((field.value as string | undefined) ?? '');
                     return (
                       <Combobox
+                        id="finance-user"
                         options={users.map((u) => ({
                           value: u._id,
                           label: u.name ?? u.username,
@@ -813,26 +1078,6 @@ const FinancePage = () => {
                 />
               </FormField>
             )}
-            <FormField label="Mùa chụp">
-              <Controller
-                name="season"
-                control={control}
-                render={({ field }) => (
-                  <Select value={field.value ?? ''} onValueChange={(v) => field.onChange(v || null)}>
-                    <SelectTrigger>
-                      <SelectValue placeholder="-- Chọn mùa --" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {seasons.map((s) => (
-                        <SelectItem key={s._id} value={s._id}>
-                          {s.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
-              />
-            </FormField>
             <FormField label="Mô tả" htmlFor="description" className="sm:col-span-2">
               <Textarea id="description" rows={2} {...register('description')} />
             </FormField>
@@ -847,19 +1092,19 @@ const FinancePage = () => {
                         checked={!!field.value}
                         onCheckedChange={(c) => field.onChange(!!c)}
                       />
-                      <Label className="cursor-pointer">Kế toán đã hoàn tiền</Label>
+                      <Label className="cursor-pointer">Đã hoàn tiền</Label>
                     </label>
                   )}
                 />
               </div>
             )}
           </div>
-          <div className="flex justify-end gap-2 pt-2">
+          <div className="staff-modal-footer flex justify-end gap-2 pt-2">
             <Button type="button" variant="outline" onClick={() => setModalOpen(false)}>
               Huỷ
             </Button>
             <Button type="submit" variant="gradient" disabled={isSubmitting}>
-              Lưu
+              {isSubmitting ? 'Đang lưu…' : 'Lưu'}
             </Button>
           </div>
         </form>

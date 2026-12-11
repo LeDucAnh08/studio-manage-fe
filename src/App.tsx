@@ -1,25 +1,185 @@
-import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom';
-import { AuthProvider } from './context/AuthContext';
+import SaleProposalsPage from './pages/SaleProposalsPage';
+import SalePreparationBanner from './components/SalePreparationBanner';
+import {
+  BrowserRouter,
+  Routes,
+  Route,
+  Navigate,
+  Outlet,
+  useLocation,
+  useParams,
+} from 'react-router-dom';
+import { useEffect } from 'react';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import VerifyEmailPage from './pages/VerifyEmailPage';
+import BookingDeliveryPage from './pages/BookingDeliveryPage';
+import BookingAlbumPage from './pages/BookingAlbumPage';
 import { ThemeProvider } from './context/ThemeContext';
 import ProtectedRoute from './components/ProtectedRoute';
-import AppLoader from './components/AppLoader';
 import Layout from './components/Layout/Layout';
+import StaffScope from './components/Layout/StaffScope';
 import LoginPage from './pages/LoginPage';
+import ClientRegisterPage from './pages/ClientRegisterPage';
+import ClientLayout from './components/Layout/ClientLayout';
+import PublicSiteLayout from './components/Layout/PublicSiteLayout';
+import PublicMemberIntakePage from './pages/PublicMemberIntakePage';
+import { NewBookingPage } from './pages/BookingsPage';
+import CustomerOrdersPage from './pages/CustomerOrdersPage';
+import PublicDiscoveryPage from './pages/PublicDiscoveryPage';
+import PublicPackageDetailPage from './pages/PublicPackageDetailPage';
+import PackageContentPage from './pages/PackageContentPage';
+import BookingWorkflowDetailPage from './pages/BookingWorkflowDetailPage';
+import PhotographerManageDetailPage from './pages/PhotographerManageDetailPage';
 import { navItems, adminItems, type NavItem } from './config/navItems';
 import type { UserRole } from './types';
 import StudentFormPage from './pages/StudentFormPage';
 import FeedbackFormPage from './pages/FeedbackFormPage';
 import PortfolioPage from './pages/PortfolioPage';
-import WorldPage from './pages/WorldPage';
+import RentalCatalogPage from './pages/RentalCatalogPage';
+import NewRentalPage from './pages/NewRentalPage';
+import RentalDetailPage from './pages/RentalDetailPage';
 import ProfilePage from './pages/ProfilePage';
-import { ToastContainer } from 'react-toastify';
+import PrintOrderWizardPage from './pages/PrintOrderWizardPage';
+import PrintOrderDetailPage from './pages/PrintOrderDetailPage';
+import CustomerScope from './components/customer/CustomerScope';
+import CustomerToastContainer from './components/customer/CustomerToastContainer';
 import 'react-toastify/dist/ReactToastify.css';
 import { usePageTitle } from './hooks/usePageTitle';
 import { TooltipProvider } from '@/components/ui';
+import { clientPortalEnabled } from './config/features';
+import ConceptBookingPage from './pages/ConceptBookingPage';
+import ConceptCatalogPage from './pages/ConceptCatalogPage';
+import ConceptPackageDetailPage from './pages/ConceptPackageDetailPage';
+import ConceptPhotographerPage from './pages/ConceptPhotographerPage';
+import PhotographerPublicPage from './pages/PhotographerPublicPage';
+import ConceptOrderPage from './pages/ConceptOrderPage';
+import ConceptDeliveryPage from './pages/ConceptDeliveryPage';
+import { GuestConceptAlbumPage } from './pages/ConceptAlbumPanel';
+import { isPersonalPhotographer } from './utils/staffRole';
+import BookingWizardPage from './pages/BookingWizardPage';
+import { getSalePreparation } from './services/saleProposalService';
+
+function StaffYearbookEntry() {
+  const { user } = useAuth();
+  const preparation = getSalePreparation();
+  return preparation?.serviceType === 'yearbook' && preparation.actorId === user?._id ? (
+    <BookingWizardPage staff />
+  ) : (
+    <Navigate to="/workflow-bookings" replace />
+  );
+}
 
 function PageTitleManager() {
   usePageTitle();
+  const { pathname, hash } = useLocation();
+  useEffect(() => {
+    if (
+      !['/portfolio', '/services', '/concepts', '/pricing', '/costumes'].includes(pathname) &&
+      !pathname.startsWith('/pricing/') &&
+      !pathname.startsWith('/account/')
+    )
+      return;
+    const main =
+      document.getElementById('main-content') || document.getElementById('account-content');
+    main?.focus({ preventScroll: true });
+    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView?.({ block: 'start' });
+    else window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [pathname, hash]);
   return null;
+}
+
+function SessionAccessGuard({ children }: { children: React.ReactNode }) {
+  const { pathname } = useLocation();
+  const path = pathname.replace(/\/+$/, '') || '/';
+  if (['/', '/portfolio', '/login', '/register', '/staff/login', '/staff-register'].includes(path))
+    return <>{children}</>;
+  return <ProtectedRoute>{children}</ProtectedRoute>;
+}
+
+function AlbumEntry() {
+  const location = useLocation();
+  return <BookingAlbumPage key={`${location.pathname}:${location.hash}`} />;
+}
+function AlbumRedirect() {
+  const { id } = useParams();
+  const location = useLocation();
+  const query = new URLSearchParams(location.search);
+  query.set('tab', 'selection');
+  return (
+    <Navigate
+      to={{
+        pathname: `/workflow-bookings/${id}/delivery`,
+        search: query.toString(),
+        hash: location.hash,
+      }}
+      state={location.state}
+      replace
+    />
+  );
+}
+
+function StaffYearbookDelivery() {
+  const { user } = useAuth();
+  return isPersonalPhotographer(user) && !user?.roles.includes(6) ? (
+    <BookingWorkflowDetailPage openDelivery />
+  ) : (
+    <BookingDeliveryPage />
+  );
+}
+
+function PortfolioEntry() {
+  const { user, isBootstrapping } = useAuth();
+  const location = useLocation();
+  const legacy: Record<string, string> = {
+    '#services': '/services',
+    '#gallery': '/concepts',
+    '#packages': '/pricing',
+    '#process': '/services#process',
+    '#feedback': '/feedback',
+  };
+  if (legacy[location.hash]) return <Navigate to={legacy[location.hash]} replace />;
+  if (isBootstrapping) return <p role="status">Đang xác thực...</p>;
+  if (clientPortalEnabled && user?.roles.includes(6))
+    return <Navigate to="/account/orders" replace />;
+  return <PortfolioPage />;
+}
+
+function BookingEntry() {
+  const location = useLocation();
+  return (
+    <Navigate
+      to={{ pathname: '/account/bookings/new', search: location.search, hash: location.hash }}
+      state={location.state}
+      replace
+    />
+  );
+}
+
+function BookingRequestsRedirect() {
+  const location = useLocation();
+  const { id } = useParams();
+  return (
+    <Navigate
+      to={{
+        pathname: id ? `/workflow-bookings/${id}` : '/workflow-bookings',
+        search: location.search,
+        hash: location.hash,
+      }}
+      state={location.state}
+      replace
+    />
+  );
+}
+
+function SearchPreservingRedirect({ pathname }: { pathname: string }) {
+  const location = useLocation();
+  return (
+    <Navigate
+      to={{ pathname, search: location.search, hash: location.hash }}
+      state={location.state}
+      replace
+    />
+  );
 }
 
 function wrapProtected(element: JSX.Element, allowedRoles?: UserRole[]) {
@@ -69,30 +229,269 @@ function App() {
     <ThemeProvider>
       <AuthProvider>
         <TooltipProvider delayDuration={150}>
-          <AppLoader />
           <BrowserRouter>
             <PageTitleManager />
-            <Routes>
-              <Route path="/login" element={<LoginPage />} />
-              <Route path="/portfolio" element={<PortfolioPage />} />
-              <Route path="/world" element={<WorldPage />} />
-              <Route path="/form/:customer" element={<StudentFormPage />} />
-              <Route path="/feedback" element={<FeedbackFormPage />} />
-              <Route path="/feedback/:customer" element={<FeedbackFormPage />} />
-              <Route
-                path="/"
-                element={
-                  <ProtectedRoute>
-                    <Layout />
-                  </ProtectedRoute>
-                }
-              >
-                {[...navItems, ...adminItems].map(renderRouteItem)}
-                <Route path="profile" element={<ProfilePage />} />
-              </Route>
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-            <ToastContainer position="bottom-right" autoClose={3000} hideProgressBar={false} />
+            <SessionAccessGuard>
+              <SalePreparationBanner />
+              <Routes>
+                <Route path="/concept-albums/:publicId" element={<GuestConceptAlbumPage />} />
+                <Route path="/albums/:publicId" element={<AlbumEntry />} />
+                <Route
+                  path="/workflow-bookings/:id/album"
+                  element={
+                    <ProtectedRoute allowedRoles={[0, 1, 3]}>
+                      <AlbumRedirect />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route element={<CustomerScope />}>
+                  <Route path="/login" element={<LoginPage />} />
+                  <Route
+                    path="/register"
+                    element={
+                      clientPortalEnabled ? (
+                        <ClientRegisterPage />
+                      ) : (
+                        <Navigate to="/portfolio" replace />
+                      )
+                    }
+                  />
+                  <Route path="/services" element={<PublicDiscoveryPage page="services" />} />
+                  <Route path="/concepts" element={<ConceptCatalogPage />} />
+                  <Route path="/concept-booking" element={<ConceptCatalogPage />} />
+                  <Route
+                    path="/concept-booking/packages/:packageId/photographers/:photographerId"
+                    element={<ConceptPhotographerPage />}
+                  />
+                  <Route
+                    path="/concept-booking/packages/:packageId"
+                    element={<ConceptPackageDetailPage />}
+                  />
+                  <Route
+                    path="/concept-booking/packages/:packageId/book/:screen"
+                    element={<ConceptBookingPage />}
+                  />
+                  <Route path="/pricing" element={<PublicDiscoveryPage page="pricing" />} />
+                  <Route path="/pricing/:id" element={<PublicPackageDetailPage />} />
+                  <Route path="/consultation" element={<Navigate to="/services" replace />} />
+                  <Route
+                    path="/booking/start"
+                    element={
+                      clientPortalEnabled ? (
+                        <ProtectedRoute allowedRoles={[6]}>
+                          <BookingEntry />
+                        </ProtectedRoute>
+                      ) : (
+                        <Navigate to="/services" replace />
+                      )
+                    }
+                  />
+                  {clientPortalEnabled && (
+                    <Route
+                      path="/account"
+                      element={
+                        <ProtectedRoute allowedRoles={[6]}>
+                          <ClientLayout />
+                        </ProtectedRoute>
+                      }
+                    >
+                      <Route index element={<Navigate to="orders" replace />} />
+                      <Route path="orders" element={<CustomerOrdersPage />} />
+                      <Route path="print/new" element={<PrintOrderWizardPage />} />
+                      <Route
+                        path="print/from-album/:sourceType/:sourceOrderId"
+                        element={<PrintOrderWizardPage />}
+                      />
+                      <Route path="print/:id" element={<PrintOrderDetailPage />} />
+                      <Route path="order-proposals" element={<SaleProposalsPage />} />
+                      <Route path="order-proposals/:id" element={<SaleProposalsPage />} />
+                      <Route path="concept-orders/:id" element={<ConceptOrderPage />} />
+                      <Route path="concept-orders/:id/delivery" element={<ConceptDeliveryPage />} />
+                      <Route
+                        path="bookings"
+                        element={<Navigate to="/account/orders?tab=bookings" replace />}
+                      />
+                      <Route path="bookings/new" element={<NewBookingPage />} />
+                      <Route path="bookings/:id" element={<BookingWorkflowDetailPage />} />
+                      <Route path="bookings/:id/delivery" element={<BookingDeliveryPage />} />
+                      <Route path="profile" element={<ProfilePage />} />
+                      <Route
+                        path="concept-orders/:id"
+                        element={
+                          <ProtectedRoute allowedRoles={[0, 1, 3]}>
+                            <ConceptOrderPage />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route path="verify-email" element={<VerifyEmailPage />} />
+                      <Route
+                        path="rentals"
+                        element={<Navigate to="/account/orders?tab=rentals" replace />}
+                      />
+                      <Route path="rentals/:id" element={<RentalDetailPage />} />
+                    </Route>
+                  )}
+                  <Route path="/portfolio" element={<PortfolioEntry />} />
+                  <Route
+                    path="/photographers/:photographerId"
+                    element={<PhotographerPublicPage />}
+                  />
+                  <Route path="/costumes" element={<RentalCatalogPage />} />
+                  {clientPortalEnabled && (
+                    <Route
+                      path="/rental/start"
+                      element={
+                        <ProtectedRoute allowedRoles={[0, 1, 6, 7]}>
+                          <PublicSiteLayout source="costumes">
+                            <NewRentalPage />
+                          </PublicSiteLayout>
+                        </ProtectedRoute>
+                      }
+                    />
+                  )}
+                  <Route
+                    path="/rental-catalog"
+                    element={<SearchPreservingRedirect pathname="/costumes" />}
+                  />
+                  <Route path="/form/:customer" element={<StudentFormPage />} />
+                  <Route
+                    path="/member-intake/:token"
+                    element={
+                      <PublicSiteLayout source="portfolio">
+                        <PublicMemberIntakePage />
+                      </PublicSiteLayout>
+                    }
+                  />
+                  <Route path="/feedback" element={<FeedbackFormPage />} />
+                  <Route path="/feedback/:customer" element={<FeedbackFormPage />} />
+                </Route>
+                <Route element={<StaffScope />}>
+                  <Route
+                    path="/staff/login"
+                    element={<SearchPreservingRedirect pathname="/login" />}
+                  />
+                  <Route path="/staff-register" element={<Navigate to="/staff/login" replace />} />
+                  <Route
+                    path="/"
+                    element={
+                      <ProtectedRoute allowedRoles={[0, 1, 3, 7]}>
+                        <Layout />
+                      </ProtectedRoute>
+                    }
+                  >
+                    {[...navItems, ...adminItems].map(renderRouteItem)}
+                    <Route
+                      path="sales/prepare/yearbook"
+                      element={
+                        <ProtectedRoute allowedRoles={[0, 1, 7]}>
+                          <StaffYearbookEntry />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="sales/order-proposals/:id"
+                      element={
+                        <ProtectedRoute allowedRoles={[0, 1, 7]}>
+                          <SaleProposalsPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="settings/costume-types"
+                      element={wrapProtected(
+                        <SearchPreservingRedirect pathname="/settings/costumes/types" />,
+                        [0, 1],
+                      )}
+                    />
+                    <Route path="profile" element={<ProfilePage />} />
+                    <Route
+                      path="concept-orders/:id"
+                      element={
+                        <ProtectedRoute allowedRoles={[0, 1, 3, 7]}>
+                          <ConceptOrderPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="concept-orders/:id/delivery"
+                      element={
+                        <ProtectedRoute allowedRoles={[0, 1, 3]}>
+                          <ConceptDeliveryPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="settings/packages/:id/content"
+                      element={
+                        <ProtectedRoute allowedRoles={[0, 1]}>
+                          <PackageContentPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="staff/photographers/:id"
+                      element={
+                        <ProtectedRoute allowedRoles={[0, 1]}>
+                          <PhotographerManageDetailPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    {clientPortalEnabled && (
+                      <Route
+                        path="rental-orders/:id"
+                        element={
+                          <ProtectedRoute allowedRoles={[0, 1, 7]}>
+                            <RentalDetailPage />
+                          </ProtectedRoute>
+                        }
+                      />
+                    )}
+                    {clientPortalEnabled && (
+                      <Route
+                        path="workflow-bookings/:id"
+                        element={
+                          <ProtectedRoute allowedRoles={[0, 1, 3, 7]}>
+                            <BookingWorkflowDetailPage />
+                          </ProtectedRoute>
+                        }
+                      />
+                    )}
+                    {clientPortalEnabled && (
+                      <Route
+                        path="workflow-bookings/:id/delivery"
+                        element={
+                          <ProtectedRoute allowedRoles={[0, 1, 3]}>
+                            <StaffYearbookDelivery />
+                          </ProtectedRoute>
+                        }
+                      />
+                    )}
+                    {clientPortalEnabled && (
+                      <Route
+                        path="booking-requests"
+                        element={
+                          <ProtectedRoute allowedRoles={[0, 1]}>
+                            <BookingRequestsRedirect />
+                          </ProtectedRoute>
+                        }
+                      />
+                    )}
+                    {clientPortalEnabled && (
+                      <Route
+                        path="booking-requests/:id"
+                        element={
+                          <ProtectedRoute allowedRoles={[0, 1]}>
+                            <BookingRequestsRedirect />
+                          </ProtectedRoute>
+                        }
+                      />
+                    )}
+                  </Route>
+                </Route>
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </SessionAccessGuard>
+            <CustomerToastContainer />
           </BrowserRouter>
         </TooltipProvider>
       </AuthProvider>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Navigate, useLocation } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { Plus } from 'lucide-react';
 import { toast } from 'react-toastify';
@@ -11,7 +12,6 @@ import type { User, UserRole } from '../types';
 import {
   Badge,
   Button,
-  Checkbox,
   ConfirmDialog,
   DataTable,
   FormField,
@@ -21,17 +21,6 @@ import {
   PageHeader,
 } from '@/components/ui';
 import type { Column } from '@/components/ui';
-import { cn } from '@/lib/utils';
-
-const ROLE_BADGE: Record<UserRole, string> = {
-  0: 'bg-purple-500/15 text-purple-700 dark:text-purple-300',
-  1: 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300',
-  2: 'bg-blue-500/15 text-blue-700 dark:text-blue-300',
-  3: 'bg-orange-500/15 text-orange-700 dark:text-orange-300',
-  4: 'bg-teal-500/15 text-teal-700 dark:text-teal-300',
-  5: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
-};
-
 interface FormValues {
   username: string;
   name?: string;
@@ -46,7 +35,7 @@ const UsersPage = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<User | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
-  const [selectedRoles, setSelectedRoles] = useState<UserRole[]>([2]);
+  const [selectedRoles, setSelectedRoles] = useState<UserRole[]>([]);
   const {
     register,
     handleSubmit,
@@ -58,24 +47,27 @@ const UsersPage = () => {
     dispatch(fetchUsers());
   }, [dispatch]);
 
-  const toggleRole = (r: UserRole) =>
-    setSelectedRoles((prev) => (prev.includes(r) ? prev.filter((x) => x !== r) : [...prev, r]));
+  const toggleRole = (role: UserRole) => setSelectedRoles([role]);
 
   const openCreate = () => {
     setEditing(null);
-    setSelectedRoles([2]);
+    setSelectedRoles([]);
     reset({ isActive: true });
     setModalOpen(true);
   };
 
   const openEdit = (u: User) => {
     setEditing(u);
-    setSelectedRoles(u.roles ?? []);
+    setSelectedRoles((u.roles ?? []).slice(0, 1));
     reset({ username: u.username, name: u.name, isActive: u.isActive });
     setModalOpen(true);
   };
 
   const onSubmit = async (data: FormValues) => {
+    if (selectedRoles.length !== 1) {
+      toast.error('Chọn đúng một vai trò cho tài khoản.');
+      return;
+    }
     const payload = {
       ...data,
       roles: selectedRoles,
@@ -131,9 +123,7 @@ const UsersPage = () => {
       render: (u) => (
         <span className="font-medium">
           {u.username}
-          {u._id === me?._id && (
-            <span className="ml-2 text-xs text-muted-foreground">(bạn)</span>
-          )}
+          {u._id === me?._id && <span className="ml-2 text-xs text-muted-foreground">(bạn)</span>}
         </span>
       ),
     },
@@ -143,18 +133,13 @@ const UsersPage = () => {
       render: (u) => <span className="text-muted-foreground">{u.name ?? '—'}</span>,
     },
     {
-      key: 'telegramId',
-      header: 'Telegram ID',
-      render: (u) => <span className="text-muted-foreground">{u.telegramId ?? '—'}</span>,
-    },
-    {
       key: 'roles',
-      header: 'Role',
+      header: 'Vai trò',
       render: (u) => (
         <div className="flex flex-wrap gap-1">
           {(u.roles ?? []).map((r) => (
-            <Badge key={r} variant="outline" className={cn('border-transparent', ROLE_BADGE[r])}>
-              {ROLE_LABELS[r]}
+            <Badge key={r} variant="secondary">
+              {ROLE_LABELS[r] || 'Vai trò đã ngừng sử dụng'}
             </Badge>
           ))}
         </div>
@@ -172,15 +157,15 @@ const UsersPage = () => {
     },
     {
       key: 'actions',
-      header: '',
+      header: 'Thao tác',
       align: 'right',
       className: 'whitespace-nowrap',
       render: (u) => (
-        <span className="space-x-2">
+        <span className="staff-row-actions justify-end">
           <Button
             variant="link"
             size="sm"
-            className="h-auto p-0 text-xs text-primary"
+            className="staff-row-action text-primary"
             onClick={() => openEdit(u)}
           >
             Sửa
@@ -189,7 +174,7 @@ const UsersPage = () => {
             <Button
               variant="link"
               size="sm"
-              className="h-auto p-0 text-xs text-destructive"
+              className="staff-row-action text-destructive"
               onClick={() => handleDelete(u._id)}
             >
               Xoá
@@ -203,7 +188,6 @@ const UsersPage = () => {
   return (
     <div>
       <PageHeader
-        kicker="Users"
         title="Quản lý người dùng"
         description="Quản lý tài khoản và phân quyền người dùng trong hệ thống."
         action={
@@ -214,67 +198,8 @@ const UsersPage = () => {
         }
       />
 
-      <div className="hidden md:block">
+      <div className="min-w-0">
         <DataTable<User> data={users} keyExtractor={(u) => u._id} columns={columns} />
-      </div>
-
-      {/* Mobile cards */}
-      <div className="md:hidden space-y-3">
-        {users.map((u) => (
-          <div key={u._id} className="rounded-xl border bg-card p-4">
-            <div className="flex items-start justify-between mb-1 gap-2">
-              <div className="min-w-0">
-                <div className="font-semibold truncate">
-                  {u.username}
-                  {u._id === me?._id && (
-                    <span className="ml-2 text-xs text-muted-foreground">(bạn)</span>
-                  )}
-                </div>
-                {u.name && <div className="text-sm text-muted-foreground">{u.name}</div>}
-              </div>
-              {u.isActive ? (
-                <Badge variant="success" className="shrink-0">
-                  Hoạt động
-                </Badge>
-              ) : (
-                <Badge variant="destructive" className="shrink-0">
-                  Đã khoá
-                </Badge>
-              )}
-            </div>
-            <div className="flex flex-wrap gap-1 mt-2">
-              {(u.roles ?? []).map((r) => (
-                <Badge
-                  key={r}
-                  variant="outline"
-                  className={cn('border-transparent', ROLE_BADGE[r])}
-                >
-                  {ROLE_LABELS[r]}
-                </Badge>
-              ))}
-            </div>
-            <div className="flex gap-4 mt-3 pt-3 border-t">
-              <Button
-                variant="link"
-                size="sm"
-                className="h-auto p-0 text-xs"
-                onClick={() => openEdit(u)}
-              >
-                Sửa
-              </Button>
-              {u._id !== me?._id && (
-                <Button
-                  variant="link"
-                  size="sm"
-                  className="h-auto p-0 text-xs text-destructive"
-                  onClick={() => handleDelete(u._id)}
-                >
-                  Xoá
-                </Button>
-              )}
-            </div>
-          </div>
-        ))}
       </div>
 
       <Modal
@@ -303,7 +228,7 @@ const UsersPage = () => {
             />
           </FormField>
           <div className="space-y-1.5">
-            <Label>Role</Label>
+            <Label>Vai trò</Label>
             <div className="rounded-lg border p-2 space-y-1">
               {(Object.entries(ROLE_LABELS) as [string, string][]).map(([val, label]) => {
                 const r = Number(val) as UserRole;
@@ -312,16 +237,14 @@ const UsersPage = () => {
                     key={r}
                     className="flex items-center gap-2 cursor-pointer hover:bg-muted px-1 py-1 rounded"
                   >
-                    <Checkbox
+                    <input
+                      type="radio"
+                      name="account-role"
+                      value={r}
                       checked={selectedRoles.includes(r)}
-                      onCheckedChange={() => toggleRole(r)}
+                      onChange={() => toggleRole(r)}
                     />
-                    <Badge
-                      variant="outline"
-                      className={cn('border-transparent', ROLE_BADGE[r])}
-                    >
-                      {label}
-                    </Badge>
+                    <Badge variant="secondary">{label}</Badge>
                   </label>
                 );
               })}
@@ -340,7 +263,11 @@ const UsersPage = () => {
             <Button type="button" variant="outline" onClick={() => setModalOpen(false)}>
               Huỷ
             </Button>
-            <Button type="submit" variant="gradient" disabled={isSubmitting}>
+            <Button
+              type="submit"
+              variant="gradient"
+              disabled={isSubmitting || selectedRoles.length === 0}
+            >
               Lưu
             </Button>
           </div>
@@ -357,5 +284,16 @@ const UsersPage = () => {
     </div>
   );
 };
+
+export function LegacyUsersRedirect() {
+  const location = useLocation();
+  return (
+    <Navigate
+      to={{ pathname: '/customers/users', search: location.search, hash: location.hash }}
+      state={location.state}
+      replace
+    />
+  );
+}
 
 export default UsersPage;

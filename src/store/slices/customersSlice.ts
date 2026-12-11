@@ -5,11 +5,20 @@ import type { Customer } from '../../types';
 interface CustomersState {
   list: Customer[];
   total: number;
+  stageCounts: Record<string, number>;
+  schools: string[];
   loading: boolean;
   error: string | null;
 }
 
-const initialState: CustomersState = { list: [], total: 0, loading: false, error: null };
+const initialState: CustomersState = {
+  list: [],
+  total: 0,
+  stageCounts: {},
+  schools: [],
+  loading: false,
+  error: null,
+};
 
 export const fetchCustomers = createAsyncThunk(
   'customers/fetchAll',
@@ -30,6 +39,8 @@ const customersSlice = createSlice({
         state.loading = false;
         state.list = action.payload.data;
         state.total = action.payload.total;
+        state.stageCounts = action.payload.stageCounts || {};
+        state.schools = action.payload.schools || [];
       })
       .addCase(fetchCustomers.rejected, (state, action) => {
         state.loading = false;

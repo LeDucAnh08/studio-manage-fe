@@ -13,6 +13,18 @@ export interface UpcomingSchedule {
 }
 
 export interface DashboardStats {
+  users?: {
+    asOf: string;
+    total: number;
+    current: number;
+    previous: number;
+    difference: number;
+    percent: number | null;
+    currentFrom: string;
+    previousFrom: string;
+    previousTo: string;
+    monthly: Array<{ label: string; count: number }>;
+  };
   totals: { income: number; expense: number; profit: number };
   daily: Array<{ label: string; income: number; expense: number }>;
   customerCount: number;
@@ -22,6 +34,6 @@ export interface DashboardStats {
 }
 
 export const dashboardService = {
-  getStats: (params?: { userId?: string; months?: number; season?: string }) =>
+  getStats: (params?: { userId?: string; months?: number }) =>
     api.get<ApiResponse<DashboardStats>>('/dashboard', { params }).then((r) => r.data.data),
 };

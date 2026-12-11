@@ -2,6 +2,12 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Back navigation stays undecorated in every interaction state. */
+a:is(.app-back-link, .customer-back-link, .concept-back-link, .concept-time-back):any-link,
+button.app-back-link:is(:enabled, :disabled) {
+  text-decoration: none;
+}
+
 /* ══════════════════════════════════════════════════
    shadcn/ui design tokens — mapped to Yume Studio brand
    primary = amber (#f59e0b), accent = cyan (#22d3ee)
@@ -556,54 +562,17 @@ input[type='date']::-webkit-date-and-time-value {
   text-align: left;
 }
 
-/* ── Time input ──
-   Giữ nguyên theme shadcn <Input> (border-input, bg-transparent, rounded-md, h-9).
-   Thêm icon đồng hồ bên TRÁI cho giống DatePicker "Chọn ngày chụp" (CalendarIcon trái,
-   màu muted-foreground) và ẩn icon mặc định xấu/chìm của hệ thống. */
-input[type='time'] {
-  -webkit-appearance: none;
-  appearance: none;
-  text-align: left;
-  /* icon đồng hồ lucide, stroke = muted-foreground (light: #64748b) */
-  background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3ccircle cx='12' cy='12' r='10'/%3e%3cpolyline points='12 6 12 12 16 14'/%3e%3c/svg%3e");
-  background-repeat: no-repeat;
-  background-position: left 0.75rem center;
-  background-size: 1rem 1rem; /* h-4 w-4, khớp icon DatePicker */
-  padding-left: 2.25rem; /* chừa chỗ cho icon (như pl-9) */
-}
-/* iOS căn giữa value mặc định → ép căn trái, bỏ margin/padding thừa */
-input[type='time']::-webkit-date-and-time-value {
-  text-align: left;
-  margin: 0;
-}
-input[type='time']::-webkit-datetime-edit {
-  padding: 0;
-  color: inherit; /* màu chữ theo theme shadcn, kể cả dark mode */
-}
-/* Ẩn icon đồng hồ mặc định của hệ thống nhưng vẫn cho bấm cả ô để mở picker */
-input[type='time']::-webkit-calendar-picker-indicator {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  padding: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-:root.dark input[type='time'] {
-  color-scheme: dark;
-  /* dark: stroke sáng hơn (#879ab8) cho dễ thấy, đồng bộ icon select */
-  background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23879ab8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3ccircle cx='12' cy='12' r='10'/%3e%3cpolyline points='12 6 12 12 16 14'/%3e%3c/svg%3e");
-}
-
 /* ── Select ── */
 select.input,
 select {
+  -webkit-appearance: none;
+  appearance: none;
   background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%2364748b' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e");
   background-repeat: no-repeat;
   background-position: right 0.75rem center;
   background-size: 1.25em;
+}
+select:not([multiple]) {
   padding-right: 2.5rem;
 }
 :root.dark select.input,
@@ -653,78 +622,4 @@ select {
 .yume-pulse {
   animation: yume-pulse 3.6s ease-in-out infinite;
   transform-origin: center;
-}
-
-/* ══════════════════════════════════════════════════
-   Yume Portfolio (redesign) — typography + motion
-   Playful editorial style. Motion is mostly driven by
-   framer-motion; only the infinite marquee lives here.
-══════════════════════════════════════════════════ */
-
-/* ── Fonts (scoped to the portfolio wrapper) ── */
-.yume-v2 {
-  font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;
-  -webkit-font-smoothing: antialiased;
-}
-.yume-v2 .font-display {
-  font-family: 'Space Grotesk', ui-sans-serif, system-ui, sans-serif;
-}
-.yume-v2 .font-body {
-  font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;
-}
-
-/* ── Infinite marquee (feedback / schools strips) ── */
-@keyframes yume-marquee-left {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(-50%);
-  }
-}
-@keyframes yume-marquee-right {
-  from {
-    transform: translateX(-50%);
-  }
-  to {
-    transform: translateX(0);
-  }
-}
-.yume-marquee {
-  display: inline-flex;
-  flex-wrap: nowrap;
-  white-space: nowrap;
-  will-change: transform;
-  animation: yume-marquee-left linear infinite;
-  animation-duration: var(--marquee-duration, 40s);
-}
-.yume-marquee[data-dir='right'] {
-  animation-name: yume-marquee-right;
-}
-.yume-marquee-track:hover .yume-marquee {
-  animation-play-state: paused;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .yume-marquee {
-    animation: none !important;
-  }
-}
-
-/* ── Full-bleed video background ──
-   A real <video> element covers any box directly via object-fit: cover,
-   so no letterbox bars regardless of the section's aspect ratio. */
-.yume-video-cover {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
-.yume-video-cover video {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  border: 0;
 }
